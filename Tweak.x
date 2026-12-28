@@ -29,6 +29,10 @@ static UIWindow *gPanel = nil;
 static BOOL gThreadStarted = NO;
 static NSHashTable *gWebViews = nil;
 static volatile int gJsBusy = 0;
+static double gJsLastStart = 0;
+static double gLastJsClick = 0;
+static double gLastJsLog = 0;
+static NSString *gLastJsDiag = nil;
 
 #pragma mark - 读界面文字
 
@@ -64,9 +68,17 @@ static NSArray<UIView *> *allViews(void) {
     return out;
 }
 
+static BOOL isShown(UIView *v) {
+    UIView *c = v;
+    for (int i = 0; i < 6 && c; i++, c = c.superview) {
+        if (c.hidden || c.alpha < 0.01) return NO;
+    }
+    return YES;
+}
+
 static UIView *findByWords(NSArray<UIView *> *views, NSArray<NSString *> *words, BOOL exact) {
     for (UIView *v in views) {
-        if (!v.window) continue;
+        if (!v.window || !isShown(v)) continue;
         NSString *t = [textOf(v) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!t.length || t.length > 30) continue;
         for (NSString *w in words) {
@@ -146,7 +158,7 @@ static BOOL activateEl(id el) {
 
 static UITextField *phoneField(NSArray<UIView *> *views) {
     for (UIView *v in views) {
-        if (![v isKindOfClass:UITextField.class] || !v.window) continue;
+        if (![v isKindOfClass:UITextField.class] || !v.window || !isShown(v)) continue;
         UITextField *t = (UITextField *)v;
         NSString *h = t.placeholder ?: @"";
         NSString *l = t.accessibilityLabel ?: @"";
@@ -208,6 +220,8 @@ static void step(void) {
         }
         el = findElByWords(els, @[@"我不会"]);
         if (el) { activateEl(el); mark(@"els tap 我不会"); usleep(800000); return; }
+        el = findElByWords(els, @[@"用短信验证码登录", @"短信验证码登录"]);
+        if (el) { activateEl(el); mark(@"els tap 用短信验证码登录"); usleep(900000); return; }
         el = findElByWords(els, @[@"获取验证码", @"获取短信验证码"]);
         if (el) { activateEl(el); mark(@"els tap 获取验证码"); usleep(800000); return; }
     }
@@ -222,13 +236,49 @@ static void step(void) {
             if ([o isKindOfClass:WKWebView.class] && [(WKWebView *)o window]) { wv = (WKWebView *)o; break; }
         }
         if (wv) {
-            if (!gJsBusy) {
+            double now = [NSDate date].timeIntervalSince1970;
+            if (gJsBusy && now - gJsLastStart > 4.0) gJsBusy = 0; // JS 调用超时复位
+            if (!gJsBusy && now - gLastJsClick > 1.5) {
                 gJsBusy = 1;
-                NSString *js = @"(function(){var a=document.querySelectorAll('*');for(var i=0;i<a.length;i++){var t=(a[i].innerText||'').trim();if(t==='我不会'){a[i].click();return 'clicked';}}return 'nf';})()";
+                gJsLastStart = now;
+                NSString *js = @"(function(){"
+                    @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
+                    @"function deepFind(doc,needle){"
+                      @"var best=null;var els=doc.querySelectorAll('*');"
+                      @"for(var i=0;i<els.length;i++){var el=els[i];var t=norm(el.textContent);"
+                        @"if(t.indexOf(needle)>=0){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent).indexOf(needle)>=0){ch=true;break;}}"
+                        @"if(!ch)return el; if(!best)best=el;}}"
+                      @"return best;}"
+                    @"function clickEl(el){var r='';try{el.scrollIntoView({block:'center'});}catch(e){}"
+                      @"var rc=el.getBoundingClientRect();var cx=rc.left+rc.width/2,cy=rc.top+rc.height/2;"
+                      @"try{el.click();r+='c';}catch(e){}"
+                      @"try{['mousedown','mouseup','click'].forEach(function(tp){el.dispatchEvent(new MouseEvent(tp,{bubbles:true,cancelable:true,view:window,clientX:cx,clientY:cy}));});r+='m';}catch(e){}"
+                      @"try{if(typeof Touch==='function'){var t=new Touch({identifier:Date.now(),target:el,clientX:cx,clientY:cy,pageX:cx,pageY:cy,screenX:cx,screenY:cy});"
+                        @"el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,cancelable:true,touches:[t],targetTouches:[t],changedTouches:[t]}));"
+                        @"el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,cancelable:true,touches:[],targetTouches:[],changedTouches:[t]}));r+='t';}}catch(e){}"
+                      @"return r||'x';}"
+                    @"var nd='我不会';var f=null,where='';"
+                    @"try{f=deepFind(document,nd);if(f)where='doc';}catch(e){}"
+                    @"if(!f){try{var fr=window.frames;for(var i=0;i<fr.length;i++){try{var d=fr[i].document;if(d){var ff=deepFind(d,nd);if(ff){f=ff;where='frame'+i+' '+(fr[i].location.href||'');}}}catch(e){}}}catch(e){}}"
+                    @"if(f){var how=clickEl(f);var tg=(f.tagName||'')+'.'+(typeof f.className==='string'?f.className:'');return 'OK '+where+' '+tg.slice(0,40)+' how='+how+' txt='+norm(f.textContent).slice(0,30);}"
+                    @"var body='';try{body=norm(document.body?document.body.textContent:'').slice(0,240);}catch(e){}"
+                    @"var nf=0;try{nf=window.frames.length;}catch(e){}"
+                    @"return 'NF url='+(location.href||'')+' title='+(document.title||'')+' frames='+nf+' body='+body;"
+                    @"})()";
                 [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
                     gJsBusy = 0;
-                    NSString *rs = [r isKindOfClass:NSString.class] ? r : @"?";
-                    if ([rs isEqualToString:@"clicked"]) mark(@"js 点击 我不会 成功");
+                    NSString *rs = [r isKindOfClass:NSString.class] ? (NSString *)r : (e ? [NSString stringWithFormat:@"ERR %@", e.localizedDescription] : @"nil");
+                    double t = [NSDate date].timeIntervalSince1970;
+                    if ([rs hasPrefix:@"OK"]) {
+                        gLastJsClick = t;
+                        mark([NSString stringWithFormat:@"js click 我不会: %@", rs]);
+                    } else if (rs.length > 2) {
+                        if (!gLastJsDiag || ![gLastJsDiag isEqualToString:rs] || t - gLastJsLog > 3.0) {
+                            gLastJsDiag = [rs copy];
+                            gLastJsLog = t;
+                            mark([NSString stringWithFormat:@"js diag: %@", rs]);
+                        }
+                    }
                 }];
             }
             return; // 网页在的时候只用 JS，不再用原生点击（防止重复点获取验证码、叠多个滑块）
@@ -268,12 +318,12 @@ static void step(void) {
             return;
         }
     }
-    // 5) 获取验证码
-    UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
-    if (getCode) { tapView(getCode); usleep(800000); return; }
-    // 6) 用短信验证码登录 / 同意并继续 / 下一步
+    // 5) 先点「用短信验证码登录」（密码登录页面上就有「获取验证码」，不先切过去会点错）
     UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
-    if (sms) { tapView(sms); usleep(700000); return; }
+    if (sms) { tapView(sms); mark(@"tap 用短信验证码登录"); usleep(900000); return; }
+    // 6) 再点「获取验证码」
+    UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
+    if (getCode) { tapView(getCode); mark(@"tap 获取验证码"); usleep(800000); return; }
     UIView *agree = findByWords(views, @[@"同意并继续"], NO);
     if (agree) { tapView(agree); usleep(700000); return; }
     UIView *next = findByWords(views, @[@"下一步"], YES);
@@ -350,13 +400,22 @@ static void showPanel(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak loaded (ctor)");
+    mark(@"tweak v3 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
             if (!gThreadStarted) {
                 gThreadStarted = YES;
                 dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ loopThread(); });
+            }
+            // 自动开始：手机上有 autostart 文件时不用点「启动」
+            NSString *asf = @"/var/jb/var/mobile/Library/WeChatHelper/autostart";
+            if ([[NSFileManager defaultManager] fileExistsAtPath:asf] && !gRunning) {
+                gRunning = YES;
+                loadNumbers();
+                if (gToggleBtn) [gToggleBtn setTitle:@"停止" forState:UIControlStateNormal];
+                setStatus(@"自动运行中");
+                mark(@"autostart on");
             }
         });
     });
