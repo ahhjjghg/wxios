@@ -638,6 +638,31 @@ static void loopThread(void) {
 
 #pragma mark - 悬浮小窗（暂停/继续、＋号码、×）
 
+@interface WXPHPanHandler : NSObject
+@property (nonatomic, weak) UIWindow *win;
+- (void)handlePan:(UIPanGestureRecognizer *)g;
+@end
+@implementation WXPHPanHandler
+- (void)handlePan:(UIPanGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged) {
+        UIView *v = g.view;
+        CGPoint tr = [g translationInView:v.superview];
+        [g setTranslation:CGPointZero inView:v.superview];
+        UIWindow *w = self.win ?: (UIWindow *)v.window;
+        if (!w) return;
+        CGRect f = w.frame;
+        f.origin.x += tr.x;
+        f.origin.y += tr.y;
+        CGRect sb = UIScreen.mainScreen.bounds;
+        CGFloat minY = 44;
+        f.origin.x = MAX(0, MIN(f.origin.x, sb.size.width - f.size.width));
+        f.origin.y = MAX(minY, MIN(f.origin.y, sb.size.height - f.size.height - 20));
+        w.frame = f;
+    }
+}
+@end
+static WXPHPanHandler *gPanHandler = nil;
+
 static void showAddNumberAlert(void) {
     if (!gPanelVC) return;
     // 运行中打开添加框：自动临时暂停，添加完/取消后自动继续（同安卓悬浮窗行为）
@@ -655,20 +680,28 @@ static void showAddNumberAlert(void) {
         NSString *txt = ac.textFields.firstObject.text ?: @"";
         NSDictionary *res = wxphParsePhones(txt);
         NSArray *phones = res[@"phones"];
+        if (!phones.count) {
+            mark(@"panel add: 没有识别到有效手机号");
+            if (autoPaused) writeControl(@"run");
+            return;
+        }
         NSMutableArray *cur = [loadNumbers() mutableCopy];
         NSMutableDictionary *meta = loadMeta();
-        NSUInteger added = 0;
+        NSUInteger added = 0, existing = 0;
+        long long now = nowMs();
         for (NSString *p in phones) {
             if ([cur containsObject:p]) {
                 NSMutableDictionary *d = meta[p];
                 if (d && [d[@"state"] isEqualToString:@"expired"]) {
-                    d[@"state"] = @"pending"; d[@"created"] = @(nowMs()); d[@"note"] = @"";
+                    d[@"state"] = @"pending"; d[@"created"] = @(now); d[@"note"] = @"";
                     d[@"rpass"] = @(0); d[@"rtotal"] = @(0); d[@"rday"] = @(0);
                     added++;
+                } else {
+                    existing++;
                 }
             } else {
                 [cur addObject:p];
-                meta[p] = [@{@"state":@"pending", @"note":@"", @"created":@(nowMs()), @"rpass":@(0), @"rtotal":@(0), @"rday":@(0)} mutableCopy];
+                meta[p] = [@{@"state":@"pending", @"note":@"", @"created":@(now), @"rpass":@(0), @"rtotal":@(0), @"rday":@(0)} mutableCopy];
                 added++;
             }
         }
@@ -676,7 +709,8 @@ static void showAddNumberAlert(void) {
         for (NSString *p in cur) [out appendFormat:@"%@\n", p];
         writeText(bp(@"numbers.txt"), out);
         saveMeta(meta);
-        mark([NSString stringWithFormat:@"panel add: 去重 %@  添加 %lu  无效 %@", res[@"dupes"], (unsigned long)added, res[@"invalid"]]);
+        NSUInteger deduped = [res[@"dupes"] unsignedIntegerValue] + existing;
+        mark([NSString stringWithFormat:@"添加手机号: 去重 %lu  添加 %lu  无效 %@", (unsigned long)deduped, (unsigned long)added, res[@"invalid"]]);
         if (autoPaused) writeControl(@"run");
     }]];
     [gPanelVC presentViewController:ac animated:YES completion:nil];
@@ -704,6 +738,13 @@ static void showPanel(void) {
     vc.view.backgroundColor = [UIColor clearColor];
     w.rootViewController = vc;
     gPanelVC = vc;
+
+    // 拖动：整块浮窗都可以拖（限制在屏幕内）
+    if (!gPanHandler) gPanHandler = [WXPHPanHandler new];
+    gPanHandler.win = w;
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:gPanHandler action:@selector(handlePan:)];
+    pan.cancelsTouchesInView = NO;
+    [vc.view addGestureRecognizer:pan];
 
     UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 208, 42)];
     lab.numberOfLines = 2;
