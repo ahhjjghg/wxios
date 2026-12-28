@@ -102,6 +102,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 
 @interface AddNumbersVC : UIViewController
 @property (nonatomic, copy) void (^onSubmit)(NSString *text);
+@property (nonatomic, copy) void (^onCancel)(void);
 @property (nonatomic, strong) UITextView *tv;
 @end
 
@@ -142,7 +143,10 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     void (^cb)(NSString *) = self.onSubmit;
     [self dismissViewControllerAnimated:YES completion:^{ if (cb) cb(text); }];
 }
-- (void)tapCancel { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)tapCancel {
+    void (^cb)(void) = self.onCancel;
+    [self dismissViewControllerAnimated:YES completion:^{ if (cb) cb(); }];
+}
 @end
 
 #pragma mark - 设置 / 日志
@@ -242,6 +246,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 @property (nonatomic, copy) NSString *keyword;
 @property (nonatomic, copy) NSString *lastSig;
 @property (nonatomic, strong) NSTimer *timer;
+@property (nonatomic) BOOL autoPausedForAdd;
 @end
 
 @implementation ConsoleViewController
@@ -495,9 +500,17 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 #pragma mark 按钮
 
 - (void)showAddDialog {
+    // 运行中打开添加弹窗：自动临时暂停（避免键盘和自动操作抢焦点），添加完/取消后自动继续
+    NSString *ctl = trimWS(readText(BP(@"control")));
+    self.autoPausedForAdd = [ctl isEqualToString:@"run"];
+    if (self.autoPausedForAdd) writeText(BP(@"control"), @"pause");
     AddNumbersVC *vc = [AddNumbersVC new];
     __weak typeof(self) ws = self;
     vc.onSubmit = ^(NSString *text) { [ws addNumbersText:text]; };
+    vc.onCancel = ^{
+        if (ws.autoPausedForAdd) { ws.autoPausedForAdd = NO; writeText(BP(@"control"), @"run"); }
+        [ws refresh];
+    };
     [self presentViewController:vc animated:YES completion:nil];
 }
 
@@ -532,7 +545,12 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     [self saveMeta:meta numbers:cur];
     NSUInteger deduped = [res[@"dupes"] unsignedIntegerValue] + existing;
     appLog([NSString stringWithFormat:@"添加手机号: 去重 %lu  添加 %lu  无效 %@", (unsigned long)deduped, (unsigned long)added, res[@"invalid"]]);
-    if (added > 0) writeText(BP(@"control"), @"run");   // 和安卓一样：添加完自动开始
+    if (added > 0) {
+        NSString *ctlNow = trimWS(readText(BP(@"control")));
+        BOOL runningNow = [ctlNow isEqualToString:@"run"] || [ctlNow isEqualToString:@"pause"];
+        if (!runningNow) writeText(BP(@"control"), @"run");   // 停止状态下：添加完自动开跑（和安卓一样）
+    }
+    if (self.autoPausedForAdd) { self.autoPausedForAdd = NO; writeText(BP(@"control"), @"run"); } // 之前因弹窗临时暂停 → 恢复
     [self refresh];
     [self alertMsg:[NSString stringWithFormat:@"去重 %lu  添加 %lu", (unsigned long)deduped, (unsigned long)added]];
 }
