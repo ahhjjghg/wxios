@@ -73,7 +73,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
+    CGFloat w = self.contentView.bounds.size.width;
     CGFloat tw = w - 28;
     self.lblPhone.frame = CGRectMake(14, 10, tw, 24);
     self.lblState.frame = CGRectMake(14, 36, tw, 16);
