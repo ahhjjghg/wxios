@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 
 static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
@@ -26,6 +27,8 @@ static UILabel *gStatusLabel = nil;
 static UIButton *gToggleBtn = nil;
 static UIWindow *gPanel = nil;
 static BOOL gThreadStarted = NO;
+static NSHashTable *gWebViews = nil;
+static volatile int gJsBusy = 0;
 
 #pragma mark - 读界面文字
 
@@ -204,6 +207,23 @@ static void step(void) {
     NSString *num = gNumbers[n];
     setStatus([NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(n + 1), (unsigned long)gNumbers.count, num]);
 
+    // 网页（WKWebView）里的按钮读不到无障碍元素时，直接用 JS 在页面里找并点「我不会」
+    {
+        WKWebView *wv = nil;
+        for (id o in gWebViews.allObjects) {
+            if ([o isKindOfClass:WKWebView.class] && [(WKWebView *)o window]) { wv = (WKWebView *)o; break; }
+        }
+        if (wv && !gJsBusy) {
+            gJsBusy = 1;
+            NSString *js = @"(function(){var a=document.querySelectorAll('a,button,div,span,p,li');for(var i=0;i<a.length;i++){var t=(a[i].innerText||'').trim();if(t==='我不会'){a[i].click();return 'clicked';}}return 'nf';})()";
+            [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
+                gJsBusy = 0;
+                NSString *rs = [r isKindOfClass:NSString.class] ? r : @"?";
+                if ([rs isEqualToString:@"clicked"]) mark(@"js 点击 我不会 成功");
+            }];
+        }
+    }
+
     // 1) 操作频繁 → 点 确定/我知道了/取消 关掉 → 换下一个号
     if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"])) {
         UIView *b = findByWords(views, @[@"确定", @"我知道了", @"取消", @"关闭"], YES);
@@ -315,6 +335,7 @@ static void showPanel(void) {
 }
 
 %ctor {
+    gWebViews = [NSHashTable weakObjectsHashTable];
     mark(@"tweak loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -326,3 +347,11 @@ static void showPanel(void) {
         });
     });
 }
+
+%hook WKWebView
+- (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+    self = %orig;
+    if (self && gWebViews) [gWebViews addObject:self];
+    return self;
+}
+%end
