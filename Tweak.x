@@ -1,0 +1,231 @@
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+
+static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
+
+static BOOL gRunning = NO;
+static NSArray<NSString *> *gNumbers = nil;
+static NSUInteger gIndex = 0;
+static UILabel *gStatusLabel = nil;
+static UIButton *gToggleBtn = nil;
+static UIWindow *gPanel = nil;
+static BOOL gThreadStarted = NO;
+
+#pragma mark - 读界面文字
+
+static NSString *textOf(UIView *v) {
+    if ([v isKindOfClass:UILabel.class]) return ((UILabel *)v).text;
+    if ([v isKindOfClass:UIButton.class]) {
+        NSString *t = [(UIButton *)v titleForState:UIControlStateNormal];
+        if (t.length) return t;
+    }
+    if ([v isKindOfClass:UITextField.class]) {
+        UITextField *t = (UITextField *)v;
+        return t.text.length ? t.text : t.placeholder;
+    }
+    if ([v isKindOfClass:UITextView.class]) return ((UITextView *)v).text;
+    return v.accessibilityLabel;
+}
+
+static void collectViews(UIView *root, NSMutableArray<UIView *> *out) {
+    if (!root || out.count > 4000) return;
+    [out addObject:root];
+    for (UIView *c in root.subviews) collectViews(c, out);
+}
+
+static NSArray<UIView *> *allViews(void) {
+    NSMutableArray<UIView *> *out = [NSMutableArray array];
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+            if (w == gPanel) continue;
+            collectViews(w, out);
+        }
+    }
+    return out;
+}
+
+static UIView *findByWords(NSArray<UIView *> *views, NSArray<NSString *> *words, BOOL exact) {
+    for (UIView *v in views) {
+        if (!v.window) continue;
+        NSString *t = [textOf(v) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!t.length || t.length > 30) continue;
+        for (NSString *w in words) {
+            if (exact ? [t isEqualToString:w] : [t containsString:w]) return v;
+        }
+    }
+    return nil;
+}
+
+static BOOL anyText(NSArray<UIView *> *views, NSArray<NSString *> *words) {
+    return findByWords(views, words, NO) != nil;
+}
+
+static BOOL tapView(UIView *v) {
+    UIView *cur = v;
+    for (int i = 0; i < 6 && cur; i++, cur = cur.superview) {
+        if ([cur isKindOfClass:UIControl.class]) {
+            [(UIControl *)cur sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return YES;
+        }
+        if ([cur accessibilityActivate]) return YES;
+    }
+    return NO;
+}
+
+static UITextField *firstTextField(NSArray<UIView *> *views) {
+    for (UIView *v in views) if ([v isKindOfClass:UITextField.class] && v.window) return (UITextField *)v;
+    return nil;
+}
+
+#pragma mark - 读号码文件
+
+static void loadNumbers(void) {
+    // 无根越狱（palera1n rootless）在 /var/jb 下；有根越狱在 /var/mobile 下 —— 两个都试
+    NSString *txt = [NSString stringWithContentsOfFile:@"/var/jb/var/mobile/Library/WeChatHelper/numbers.txt" encoding:NSUTF8StringEncoding error:nil];
+    if (!txt.length) txt = [NSString stringWithContentsOfFile:kNumbersPath encoding:NSUTF8StringEncoding error:nil];
+    NSMutableArray *arr = [NSMutableArray array];
+    for (NSString *line in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        NSString *t = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (t.length == 0 || [t hasPrefix:@"#"]) continue;
+        [arr addObject:t];
+    }
+    gNumbers = arr;
+    if (gNumbers.count && gIndex >= gNumbers.count) gIndex = 0;
+}
+
+static void setStatus(NSString *s) {
+    dispatch_async(dispatch_get_main_queue(), ^{ if (gStatusLabel) gStatusLabel.text = s; });
+}
+
+#pragma mark - 主流程（一次判断）
+
+static void step(void) {
+    if (!gNumbers.count) {
+        loadNumbers();
+        if (!gNumbers.count) { setStatus(@"没号码: 放 numbers.txt"); return; }
+    }
+    NSArray<UIView *> *views = allViews();
+    NSUInteger n = gIndex % gNumbers.count;
+    NSString *num = gNumbers[n];
+    setStatus([NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(n + 1), (unsigned long)gNumbers.count, num]);
+
+    // 1) 操作频繁 → 点 确定/我知道了/取消 关掉 → 换下一个号
+    if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"])) {
+        UIView *b = findByWords(views, @[@"确定", @"我知道了", @"取消", @"关闭"], YES);
+        if (b) { tapView(b); usleep(300000); }
+        gIndex++;
+        return;
+    }
+    // 2) 确认手机号码 / 将发送验证码 → 点 取消（这一遍结束，同一个号继续下一遍）
+    if (anyText(views, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
+        UIView *b = findByWords(views, @[@"取消"], YES);
+        if (b) { tapView(b); usleep(250000); }
+        return;
+    }
+    // 3) 我不会（滑块页）
+    if (anyText(views, @[@"我不会"])) {
+        UIView *b = findByWords(views, @[@"我不会"], NO);
+        if (b) tapView(b);
+        usleep(800000);
+        return;
+    }
+    // 4) 先找手机号输入框，没填/填的不是这个号就填号
+    UITextField *tf = firstTextField(views);
+    NSString *tfText = tf ? (tf.text ?: @"") : @"";
+    NSString *digits = [[tfText componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet] componentsJoinedByString:@""];
+    if (tf && ![digits isEqualToString:num]) {
+        tf.text = num;
+        [tf sendActionsForControlEvents:UIControlEventEditingChanged];
+        usleep(400000);
+        return;
+    }
+    // 5) 获取验证码
+    UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
+    if (getCode) { tapView(getCode); usleep(800000); return; }
+    // 6) 用短信验证码登录 / 同意并继续 / 下一步
+    UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
+    if (sms) { tapView(sms); usleep(700000); return; }
+    UIView *agree = findByWords(views, @[@"同意并继续"], NO);
+    if (agree) { tapView(agree); usleep(700000); return; }
+    UIView *next = findByWords(views, @[@"下一步"], YES);
+    if (next) { tapView(next); usleep(700000); return; }
+    // 7) 欢迎页：登录
+    if (anyText(views, @[@"注册"]) && findByWords(views, @[@"登录"], YES)) {
+        tapView(findByWords(views, @[@"登录"], YES));
+        usleep(700000);
+        return;
+    }
+    // 其它（倒计时/加载）：等下一拍
+}
+
+static void loopThread(void) {
+    while (1) {
+        if (!gRunning) { usleep(300 * 1000); continue; }
+        dispatch_sync(dispatch_get_main_queue(), ^{ step(); });
+        usleep(350 * 1000);
+    }
+}
+
+#pragma mark - 悬浮小窗
+
+static void showPanel(void) {
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if ([s isKindOfClass:UIWindowScene.class] && s.activationState == UISceneActivationStateForegroundActive) {
+            scene = (UIWindowScene *)s;
+            break;
+        }
+    }
+    if (!scene) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ showPanel(); });
+        return;
+    }
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.frame = CGRectMake(10, 120, 210, 84);
+    w.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.82];
+    w.windowLevel = UIWindowLevelAlert + 20;
+    w.layer.cornerRadius = 10;
+    w.layer.masksToBounds = YES;
+    UIViewController *vc = [UIViewController new];
+    vc.view.backgroundColor = [UIColor clearColor];
+    w.rootViewController = vc;
+
+    UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 194, 42)];
+    lab.numberOfLines = 2;
+    lab.font = [UIFont systemFontOfSize:11];
+    lab.textColor = [UIColor whiteColor];
+    lab.text = @"未运行";
+    [vc.view addSubview:lab];
+    gStatusLabel = lab;
+
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    btn.frame = CGRectMake(8, 48, 194, 30);
+    btn.titleLabel.font = [UIFont systemFontOfSize:14];
+    [btn setTitle:@"启动" forState:UIControlStateNormal];
+    [btn setTitleColor:[UIColor colorWithRed:0.3 green:0.95 blue:0.5 alpha:1] forState:UIControlStateNormal];
+    __weak UIButton *wb = btn;
+    [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        gRunning = !gRunning;
+        if (gRunning) loadNumbers();
+        [wb setTitle:(gRunning ? @"停止" : @"启动") forState:UIControlStateNormal];
+        setStatus(gRunning ? @"运行中" : @"已停止");
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:btn];
+    gToggleBtn = btn;
+
+    w.hidden = NO;
+    gPanel = w;
+}
+
+%ctor {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            showPanel();
+            if (!gThreadStarted) {
+                gThreadStarted = YES;
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ loopThread(); });
+            }
+        });
+    });
+}

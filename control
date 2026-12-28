@@ -1,0 +1,9 @@
+Package: com.wxphone.helper
+Name: WX手机号助手（越狱版）
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: 微信登录页自动：填手机号 → 下一步 → 同意并继续 → 用短信验证码登录 → 获取验证码 → 我不会 → 等通过 → 取消 → 直到操作频繁换下一个号，无限循环
+Maintainer: wxphone
+Author: wxphone
+Section: Tweaks
+Depends: mobilesubstrate
