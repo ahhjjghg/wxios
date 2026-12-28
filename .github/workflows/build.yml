@@ -24,9 +24,6 @@ jobs:
           install -D -m 0755 tools/wxphone-watchdog.sh out/var/jb/usr/lib/wxphone-watchdog.sh
           install -D -m 0644 tools/com.wxphone.watchdog.plist out/var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist
           mkdir -p out/var/jb/var/mobile/Library/WeChatHelper
-          printf 'stop' > out/var/jb/var/mobile/Library/WeChatHelper/control
-          : > out/var/jb/var/mobile/Library/WeChatHelper/numbers.txt
-          : > out/var/jb/var/mobile/Library/WeChatHelper/statuses.txt
           cat > out/DEBIAN/control <<'EOF'
           Package: com.wxphone.helper
           Name: WX手机号助手
