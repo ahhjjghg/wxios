@@ -781,7 +781,7 @@ static void showPanel(void) {
     gPanelBody.backgroundColor = [UIColor clearColor];
     [vc.view addSubview:gPanelBody];
 
-    UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 208, 42)];
+    UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 176, 46)];
     lab.numberOfLines = 2;
     lab.font = [UIFont systemFontOfSize:11];
     lab.textColor = [UIColor whiteColor];
@@ -790,7 +790,7 @@ static void showPanel(void) {
     gStatusLabel = lab;
 
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.frame = CGRectMake(6, 52, 66, 42);
+    btn.frame = CGRectMake(6, 54, 103, 44);
     btn.titleLabel.font = [UIFont systemFontOfSize:14];
     [btn setTitle:@"开始" forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor colorWithRed:0.3 green:0.95 blue:0.5 alpha:1] forState:UIControlStateNormal];
@@ -803,18 +803,18 @@ static void showPanel(void) {
     [gPanelBody addSubview:btn];
 
     UIButton *btnAdd = [UIButton buttonWithType:UIButtonTypeSystem];
-    btnAdd.frame = CGRectMake(6 + 70, 52, 70, 42);
+    btnAdd.frame = CGRectMake(115, 54, 103, 44);
     btnAdd.titleLabel.font = [UIFont systemFontOfSize:14];
-    [btnAdd setTitle:@"＋号码" forState:UIControlStateNormal];
+    [btnAdd setTitle:@"添加" forState:UIControlStateNormal];
     [btnAdd setTitleColor:[UIColor colorWithRed:0.4 green:0.8 blue:1.0 alpha:1] forState:UIControlStateNormal];
     [btnAdd addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { showAddNumberAlert(); }] forControlEvents:UIControlEventTouchUpInside];
     [gPanelBody addSubview:btnAdd];
 
     UIButton *btnHide = [UIButton buttonWithType:UIButtonTypeSystem];
-    btnHide.frame = CGRectMake(6 + 144, 52, 64, 42);
-    btnHide.titleLabel.font = [UIFont systemFontOfSize:18];
+    btnHide.frame = CGRectMake(224 - 30, 2, 28, 28);
+    btnHide.titleLabel.font = [UIFont systemFontOfSize:17];
     [btnHide setTitle:@"×" forState:UIControlStateNormal];
-    [btnHide setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
+    [btnHide setTitleColor:[UIColor colorWithWhite:0.75 alpha:1.0] forState:UIControlStateNormal];
     [btnHide addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { collapseToBubble(); }] forControlEvents:UIControlEventTouchUpInside];
     [gPanelBody addSubview:btnHide];
 
