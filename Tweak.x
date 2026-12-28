@@ -412,7 +412,7 @@ static void showPanel(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v10 loaded (ctor)");
+    mark(@"tweak v11 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -436,7 +436,13 @@ static void showPanel(void) {
 static BOOL gWvLogged = NO;
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
-    if (!gWvLogged) { gWvLogged = YES; mark(@"wv init hooked"); }
+    if (!gWvLogged) {
+        gWvLogged = YES;
+        @try {
+            Class c = NSClassFromString(@"WKUserScript");
+            mark([NSString stringWithFormat:@"wv init hooked cls=%@", c ? @"yes" : @"no"]);
+        } @catch (NSException *e) { mark(@"wv init catch"); }
+    }
     self = %orig;
     if (self && gWebViews) [gWebViews addObject:self];
     return self;
