@@ -67,7 +67,7 @@ static double gLastBackAt = 0;
 
 static BOOL tapGuard(NSString *name) {
     double t = [NSDate date].timeIntervalSince1970;
-    if ([gTapName isEqualToString:name] && t - gTapT < 2.5) return NO;
+    if ([gTapName isEqualToString:name] && t - gTapT < 1.2) return NO;
     gTapName = name; gTapT = t;
     return YES;
 }
@@ -463,7 +463,7 @@ static void step(void) {
                         gLastBackAt = tb;
                         tapView(back);
                         mark([NSString stringWithFormat:@"换号 -> 返回一次 (was %@)", digits]);
-                        usleep(700000);
+                        usleep(150000);
                     }
                 }
                 return;
@@ -501,7 +501,7 @@ static void step(void) {
         el = findElByWords(els, @[@"我不会"]);
         if (el) { activateEl(el); mark(@"els tap 我不会"); usleep(300000); return; }
         el = findElByWords(els, @[@"用短信验证码登录", @"短信验证码登录"]);
-        if (el) { activateEl(el); mark(@"els tap 用短信验证码登录"); usleep(500000); return; }
+        if (el) { activateEl(el); mark(@"els tap 用短信验证码登录"); usleep(150000); return; }
         el = findElByWords(els, @[@"获取验证码", @"获取短信验证码"]);
         if (el) { double t0 = [NSDate date].timeIntervalSince1970; if (gAwaitCode && t0 - gCodeTapAt < 3.0) return; gAwaitCode = YES; gCodeTapAt = t0; activateEl(el); mark(@"els tap 获取验证码"); usleep(200000); return; }
     }
@@ -615,13 +615,13 @@ static void step(void) {
             setPhoneState(num, @"running", @"");
             mark([NSString stringWithFormat:@"filled phone field %@", num]);
             writeStatus(num, @"填手机号", YES);
-            usleep(250000);
+            usleep(100000);
             return;
         }
     }
     // 5) 先点「用短信验证码登录」（密码登录页面上也有「获取验证码」，不先切过去会点错）
     UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
-    if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(500000); return; }
+    if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(150000); return; }
     // 6) 再点「获取验证码」（同一个按钮 2.5s 内不重复点，避免连点）
     UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
     if (getCode) {
