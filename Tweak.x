@@ -6,12 +6,17 @@ static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers
 
 static void mark(NSString *msg) {
     NSString *path = @"/var/jb/var/mobile/Library/WeChatHelper/tweak.log";
-    NSString *line = [NSString stringWithFormat:@"%@ %@
-", [NSDate date], msg];
+    NSString *line = [NSString stringWithFormat:@"%@ %@", [NSDate date], msg];
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:path]) { [fm createFileAtPath:path contents:nil attributes:nil]; }
     NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (fh) { [fh seekToEndOfFile]; [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+    if (fh) {
+        [fh seekToEndOfFile];
+        [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+        char nl = 10;
+        [fh writeData:[NSData dataWithBytes:&nl length:1]];
+        [fh closeFile];
+    }
 }
 
 static BOOL gRunning = NO;
