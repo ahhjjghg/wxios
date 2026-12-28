@@ -295,9 +295,23 @@ static void resetPassStat(NSString *phone) {
 
 static void passDone(void) {
     long long now = nowMs();
+    gPassCount++;
     gPassTotalMs += MAX(0LL, now - gPassStartMs);
     gPassStartMs = now;
     mark(@"一遍完成");
+}
+
+// 点满 200 次都没提示频繁：标注异常 + 移到号码列表第一个（之后每轮跳过）
+static void moveToTopAndMarkAbnormal(NSString *phone) {
+    if (!phone.length) return;
+    setPhoneState(phone, @"abnormal", @"异常");
+    NSMutableArray *nums = [loadNumbers() mutableCopy];
+    [nums removeObject:phone];
+    [nums insertObject:phone atIndex:0];
+    NSMutableString *out = [NSMutableString string];
+    for (NSString *p in nums) [out appendFormat:@"%@\n", p];
+    writeText(bp(@"numbers.txt"), out);
+    mark([NSString stringWithFormat:@"异常：%@ 点满 200 次仍未提示频繁 -> 标注异常并移到列表第一个", phone]);
 }
 
 static void recordRateLimit(NSString *num) {
@@ -364,6 +378,16 @@ static void step(void) {
     if (gIndex >= gNumbers.count) { gIndex = 0; gRound++; }
     NSString *num = gNumbers[gIndex % gNumbers.count];
     if (![gStatPhone isEqualToString:num]) resetPassStat(num);
+    // 异常号码：每轮跳过
+    {
+        NSDictionary *mdA = loadMeta()[num];
+        if ([mdA[@"state"] isEqualToString:@"abnormal"]) {
+            gIndex++;
+            updatePanelUI();
+            writeStatus(nil, @"跳过异常号码", YES);
+            return;
+        }
+    }
     // 满 10 天：直接从列表里移除
     {
         NSMutableDictionary *meta = loadMeta();
@@ -471,6 +495,7 @@ static void step(void) {
             gAwaitCode = NO;
             passDone();
             gPass++;
+            if (gPassCount >= 200) { moveToTopAndMarkAbnormal(num); gIndex = 0; updatePanelUI(); writeStatus(nil, @"异常 换号", YES); }
             return;
         }
         el = findElByWords(els, @[@"我不会"]);
@@ -569,6 +594,7 @@ static void step(void) {
         passDone();
         gPass++;
         mark(@"confirm -> cancel");
+        if (gPassCount >= 200) { moveToTopAndMarkAbnormal(num); gIndex = 0; updatePanelUI(); writeStatus(nil, @"异常 换号", YES); return; }
         return;
     }
     // 3) 我不会（滑块页原生文字）

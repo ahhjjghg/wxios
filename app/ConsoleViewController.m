@@ -54,9 +54,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 @interface PhoneCell : UITableViewCell
 @property (nonatomic, strong) UILabel *lblPhone;
 @property (nonatomic, strong) UILabel *lblState;
-@property (nonatomic, strong) UIButton *btnDelete;
 @property (nonatomic, copy) NSString *phone;
-@property (nonatomic, copy) void (^onDelete)(NSString *phone);
 @end
 
 @implementation PhoneCell
@@ -70,24 +68,16 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
         _lblState.font = [UIFont systemFontOfSize:12];
         _lblState.textColor = [UIColor darkGrayColor];
         [self.contentView addSubview:_lblState];
-        _btnDelete = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_btnDelete setTitle:@"删除" forState:UIControlStateNormal];
-        _btnDelete.titleLabel.font = [UIFont systemFontOfSize:13];
-        [_btnDelete setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
-        [_btnDelete addTarget:self action:@selector(tapDelete) forControlEvents:UIControlEventTouchUpInside];
-        [self.contentView addSubview:_btnDelete];
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
-    self.btnDelete.frame = CGRectMake(w - 70, (h - 36) / 2, 60, 36);
-    CGFloat tw = w - 12 - 76;
+    CGFloat tw = w - 28;
     self.lblPhone.frame = CGRectMake(14, 10, tw, 24);
     self.lblState.frame = CGRectMake(14, 36, tw, 16);
 }
-- (void)tapDelete { if (self.onDelete) self.onDelete(self.phone); }
 @end
 
 #pragma mark - 通用多行号码输入（添加 / 批量删除共用）
@@ -403,14 +393,16 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     BOOL paused = [st[@"paused"] isEqualToString:@"1"];
     NSString *cur = st[@"current"] ?: @"";
     long long now = nowMs();
-    NSUInteger total = self.numbers.count, done = 0, pendingCnt = 0;
+    NSUInteger total = self.numbers.count, done = 0, pendingCnt = 0, abnormalCnt = 0;
     for (NSString *p in self.numbers) {
         NSString *s = self.meta[p][@"state"] ?: @"pending";
         if ([s isEqualToString:@"pending"] || [s isEqualToString:@"running"]) pendingCnt++;
+        else if ([s isEqualToString:@"abnormal"]) abnormalCnt++;
         else done++;
     }
-    NSMutableString *txt = [NSMutableString stringWithFormat:@"共 %lu 个号码\n已完成 %lu  ·  等待 %lu\n",
-                            (unsigned long)total, (unsigned long)done, (unsigned long)pendingCnt];
+    NSMutableString *txt = [NSMutableString stringWithFormat:@"共 %lu 个号码\n已完成 %lu  ·  等待 %lu", (unsigned long)total, (unsigned long)done, (unsigned long)pendingCnt];
+    if (abnormalCnt > 0) [txt appendFormat:@"  ·  异常 %lu", (unsigned long)abnormalCnt];
+    [txt appendString:@"\n"];
     if (running) {
         NSString *idx = st[@"index"] ?: @"1", *rnd = st[@"round"] ?: @"1";
         [txt appendFormat:@"正在跑第 %@ 个（第 %@ 轮）", idx, rnd];
@@ -603,9 +595,6 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     [textField resignFirstResponder];
     return YES;
 }
-- (void)deletePhone:(NSString *)phone {
-    [self deletePhones:@[phone] reason:[NSString stringWithFormat:@"删除 %@", phone]];
-}
 - (void)showSettings {
     LogVC *vc = [LogVC new];
     [self presentViewController:vc animated:YES completion:nil];
@@ -629,14 +618,14 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     NSString *label;
     if ([state isEqualToString:@"pending"]) label = @"等待中";
     else if ([state isEqualToString:@"running"]) label = @"正在跑…";
+    else if ([state isEqualToString:@"abnormal"]) label = @"异常（200次未频繁，已跳过）";
     else label = @"已完成";
+    cell.lblState.textColor = [state isEqualToString:@"abnormal"] ? [UIColor systemRedColor] : [UIColor darkGrayColor];
     NSString *rateText = @"";
     if ([d[@"rday"] longLongValue] == dayKeyNow() && [d[@"rtotal"] longLongValue] > 0) {
         rateText = [NSString stringWithFormat:@"  ·  首次频繁 %.1f 秒", [d[@"rtotal"] longLongValue] / 1000.0];
     }
     cell.lblState.text = [label stringByAppendingString:rateText];
-    __weak typeof(self) ws = self;
-    cell.onDelete = ^(NSString *p) { [ws deletePhone:p]; };
     return cell;
 }
 
