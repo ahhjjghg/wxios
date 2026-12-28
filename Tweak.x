@@ -89,6 +89,48 @@ static BOOL tapView(UIView *v) {
     return NO;
 }
 
+
+static NSArray *webA11yElements(void) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (UIView *v in allViews()) {
+        NSInteger n = NSNotFound;
+        @try { n = [v accessibilityElementCount]; } @catch (NSException *e) { n = NSNotFound; }
+        if (n == NSNotFound || n <= 0) continue;
+        for (NSInteger i = 0; i < n && i < 300; i++) {
+            id el = nil;
+            @try { el = [v accessibilityElementAtIndex:i]; } @catch (NSException *e) {}
+            if (el) [out addObject:el];
+        }
+    }
+    return out;
+}
+
+static NSString *a11yText(id el) {
+    @try {
+        NSString *s = nil;
+        if ([el respondsToSelector:@selector(accessibilityLabel)]) s = [el accessibilityLabel];
+        if (![s isKindOfClass:NSString.class] || s.length == 0) {
+            if ([el respondsToSelector:@selector(accessibilityValue)]) s = [el accessibilityValue];
+        }
+        if ([s isKindOfClass:NSString.class] && s.length) return s;
+    } @catch (NSException *e) {}
+    return nil;
+}
+
+static id findElByWords(NSArray *els, NSArray<NSString *> *words) {
+    for (id el in els) {
+        NSString *t = a11yText(el);
+        if (!t.length) continue;
+        for (NSString *w in words) if ([t containsString:w]) return el;
+    }
+    return nil;
+}
+
+static BOOL activateEl(id el) {
+    @try { if ([el respondsToSelector:@selector(accessibilityActivate)] && [el accessibilityActivate]) return YES; } @catch (NSException *e) {}
+    return NO;
+}
+
 static UITextField *firstTextField(NSArray<UIView *> *views) {
     for (UIView *v in views) if ([v isKindOfClass:UITextField.class] && v.window) return (UITextField *)v;
     return nil;
@@ -122,7 +164,33 @@ static void step(void) {
         if (!gNumbers.count) { setStatus(@"没号码: 放 numbers.txt"); return; }
     }
     NSArray<UIView *> *views = allViews();
-    mark([NSString stringWithFormat:@"step views=%lu", (unsigned long)views.count]);
+    NSArray *els = webA11yElements();
+    {
+        NSMutableArray *ls = [NSMutableArray array];
+        for (id el in els) { NSString *t = a11yText(el); if (t.length && t.length < 40 && ![ls containsObject:t]) [ls addObject:t]; }
+        NSUInteger cap = MIN(ls.count, 20);
+        mark([NSString stringWithFormat:@"views=%lu els=%lu labels=%@", (unsigned long)views.count, (unsigned long)els.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
+    }
+    // WebView（滑块页/安全验证页等）里的内容不在 UIView 树里 → 从无障碍元素里找、直接激活
+    {
+        id el = findElByWords(els, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"]);
+        if (el) {
+            id b = findElByWords(els, @[@"确定", @"我知道了", @"取消", @"关闭"]);
+            if (b) activateEl(b);
+            mark(@"els 操作频繁 -> next");
+            gIndex++;
+            return;
+        }
+        if (findElByWords(els, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
+            id b = findElByWords(els, @[@"取消"]);
+            if (b) { activateEl(b); mark(@"els confirm -> cancel"); }
+            return;
+        }
+        el = findElByWords(els, @[@"我不会"]);
+        if (el) { activateEl(el); mark(@"els tap 我不会"); usleep(800000); return; }
+        el = findElByWords(els, @[@"获取验证码", @"获取短信验证码"]);
+        if (el) { activateEl(el); mark(@"els tap 获取验证码"); usleep(800000); return; }
+    }
     NSUInteger n = gIndex % gNumbers.count;
     NSString *num = gNumbers[n];
     setStatus([NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(n + 1), (unsigned long)gNumbers.count, num]);
