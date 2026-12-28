@@ -56,6 +56,10 @@ static double gLastTextLog = 0;
 static NSString *gLastJsDiag = nil;
 static NSString *gTapName = nil;
 static NSString *gLastMsg = @"";
+static BOOL gAwaitCode = NO;
+static double gCodeTapAt = 0;
+static double gLastRateAt = 0;
+static double gLastCancelAt = 0;
 
 static BOOL tapGuard(NSString *name) {
     double t = [NSDate date].timeIntervalSince1970;
@@ -401,13 +405,13 @@ static void step(void) {
     // 0) 微信崩溃修复 / 提示弹窗：「我知道了」「暂不重启」「清理缓存」「重启微信」
     {
         UIView *b = findByWords(views, @[@"我知道了"], YES);
-        if (b) { tapView(b); mark(@"dialog 我知道了"); writeStatus(num, @"点了 我知道了", YES); usleep(600000); return; }
+        if (b) { tapView(b); mark(@"dialog 我知道了"); writeStatus(num, @"点了 我知道了", YES); usleep(300000); return; }
         b = findByWords(views, @[@"暂不重启"], YES);
-        if (b) { tapView(b); mark(@"dialog 暂不重启"); writeStatus(num, @"点了 暂不重启", YES); usleep(600000); return; }
+        if (b) { tapView(b); mark(@"dialog 暂不重启"); writeStatus(num, @"点了 暂不重启", YES); usleep(300000); return; }
         b = findByWords(views, @[@"清理缓存"], YES);
-        if (b) { tapView(b); mark(@"dialog 清理缓存"); writeStatus(num, @"点了 清理缓存", YES); usleep(600000); return; }
+        if (b) { tapView(b); mark(@"dialog 清理缓存"); writeStatus(num, @"点了 清理缓存", YES); usleep(300000); return; }
         b = findByWords(views, @[@"重启微信"], YES);
-        if (b) { tapView(b); mark(@"dialog 重启微信"); usleep(600000); return; }
+        if (b) { tapView(b); mark(@"dialog 重启微信"); usleep(300000); return; }
     }
 
     // 0.5) 换号后页面还停在上一个号码的短信登录页 → 点「返回」回手机号输入页
@@ -435,6 +439,8 @@ static void step(void) {
         if (el) {
             id b = findElByWords(els, @[@"确定", @"我知道了", @"取消", @"关闭"]);
             if (b) activateEl(b);
+            gAwaitCode = NO;
+            gLastRateAt = [NSDate date].timeIntervalSince1970;
             mark(@"els 操作频繁 -> next");
             recordRateLimit(num);
             gIndex++;
@@ -443,18 +449,22 @@ static void step(void) {
             return;
         }
         if (findElByWords(els, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
+            double tn = [NSDate date].timeIntervalSince1970;
+            if (tn - gLastCancelAt < 0.7) return;
+            gLastCancelAt = tn;
             id b = findElByWords(els, @[@"取消"]);
             if (b) { activateEl(b); mark(@"els confirm -> cancel"); }
+            gAwaitCode = NO;
             passDone();
             gPass++;
             return;
         }
         el = findElByWords(els, @[@"我不会"]);
-        if (el) { activateEl(el); mark(@"els tap 我不会"); usleep(800000); return; }
+        if (el) { activateEl(el); mark(@"els tap 我不会"); usleep(300000); return; }
         el = findElByWords(els, @[@"用短信验证码登录", @"短信验证码登录"]);
-        if (el) { activateEl(el); mark(@"els tap 用短信验证码登录"); usleep(900000); return; }
+        if (el) { activateEl(el); mark(@"els tap 用短信验证码登录"); usleep(500000); return; }
         el = findElByWords(els, @[@"获取验证码", @"获取短信验证码"]);
-        if (el) { activateEl(el); mark(@"els tap 获取验证码"); usleep(800000); return; }
+        if (el) { double t0 = [NSDate date].timeIntervalSince1970; if (gAwaitCode && t0 - gCodeTapAt < 3.0) return; gAwaitCode = YES; gCodeTapAt = t0; activateEl(el); mark(@"els tap 获取验证码"); usleep(200000); return; }
     }
 
     // WebView（主页面 JS）：能读到的直接找；读不到的「我不会」由注入到所有 frame 的脚本去点
@@ -464,6 +474,7 @@ static void step(void) {
             if ([o isKindOfClass:WKWebView.class] && [(WKWebView *)o window]) { wv = (WKWebView *)o; break; }
         }
         if (wv) {
+            gAwaitCode = NO;
             double now = [NSDate date].timeIntervalSince1970;
             if (gJsBusy && now - gJsLastStart > 4.0) gJsBusy = 0;
             if (!gJsBusy && now - gLastJsClick > 1.5) {
@@ -505,8 +516,12 @@ static void step(void) {
 
     // 1) 操作频繁 → 点 确定/我知道了/取消/关闭 → 当前号结束 → 下一个号
     if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁", @"操作过于频繁", @"访问频繁", @"访问过于频繁", @"请求频繁", @"请求过于频繁"])) {
+        double tn = [NSDate date].timeIntervalSince1970;
+        if (tn - gLastRateAt < 1.0) return;
+        gLastRateAt = tn;
         UIView *b = findByWords(views, @[@"确定", @"我知道了", @"取消", @"关闭"], YES);
-        if (b) { tapView(b); usleep(300000); }
+        if (b) { tapView(b); usleep(150000); }
+        gAwaitCode = NO;
         mark([NSString stringWithFormat:@"操作频繁 -> next (was %@)", num]);
         recordRateLimit(num);
         gIndex++;
@@ -516,8 +531,12 @@ static void step(void) {
     }
     // 1.5) 兜底：出现「取消 + 确定」双按钮弹窗（文案读不到，通常是风控提示）→ 点确定，按操作频繁处理
     if (findByWords(views, @[@"确定"], YES) && findByWords(views, @[@"取消"], YES)) {
+        double tn = [NSDate date].timeIntervalSince1970;
+        if (tn - gLastRateAt < 1.0) return;
+        gLastRateAt = tn;
         UIView *b = findByWords(views, @[@"确定"], YES);
-        if (b) { tapView(b); usleep(300000); }
+        if (b) { tapView(b); usleep(150000); }
+        gAwaitCode = NO;
         mark([NSString stringWithFormat:@"dialog(取消/确定) -> next (was %@)", num]);
         recordRateLimit(num);
         gIndex++;
@@ -527,8 +546,12 @@ static void step(void) {
     }
     // 2) 确认手机号码 / 将发送验证码 → 取消（这一遍结束，同一个号继续下一遍）
     if (anyText(views, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
+        double tn = [NSDate date].timeIntervalSince1970;
+        if (tn - gLastCancelAt < 0.7) return;
+        gLastCancelAt = tn;
         UIView *b = findByWords(views, @[@"取消"], YES);
-        if (b) { tapView(b); usleep(250000); }
+        if (b) { tapView(b); usleep(120000); }
+        gAwaitCode = NO;
         passDone();
         gPass++;
         mark(@"confirm -> cancel");
@@ -538,7 +561,7 @@ static void step(void) {
     if (anyText(views, @[@"我不会"])) {
         UIView *b = findByWords(views, @[@"我不会"], NO);
         if (b) tapView(b);
-        usleep(800000);
+        usleep(300000);
         return;
     }
     // 4) 手机号输入框
@@ -552,22 +575,29 @@ static void step(void) {
             setPhoneState(num, @"running", @"");
             mark([NSString stringWithFormat:@"filled phone field %@", num]);
             writeStatus(num, @"填手机号", YES);
-            usleep(400000);
+            usleep(250000);
             return;
         }
     }
     // 5) 先点「用短信验证码登录」（密码登录页面上也有「获取验证码」，不先切过去会点错）
     UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
-    if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(900000); return; }
+    if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(500000); return; }
     // 6) 再点「获取验证码」（同一个按钮 2.5s 内不重复点，避免连点）
     UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
-    if (getCode) { if (tapGuard(@"code")) { tapView(getCode); mark(@"tap 获取验证码"); } usleep(800000); return; }
+    if (getCode) {
+        double t0 = [NSDate date].timeIntervalSince1970;
+        if (gAwaitCode && t0 - gCodeTapAt < 3.0) return; // 已点过，等弹窗/滑块/频繁出现
+        gAwaitCode = YES; gCodeTapAt = t0;
+        tapView(getCode); mark(@"tap 获取验证码");
+        usleep(200000);
+        return;
+    }
     UIView *agree = findByWords(views, @[@"同意并继续"], NO);
-    if (agree) { tapView(agree); usleep(700000); return; }
+    if (agree) { tapView(agree); usleep(400000); return; }
     UIView *next = findByWords(views, @[@"下一步"], YES);
-    if (next) { tapView(next); usleep(700000); return; }
+    if (next) { tapView(next); usleep(400000); return; }
     if (anyText(views, @[@"注册"]) && findByWords(views, @[@"登录"], YES)) {
-        if (tapGuard(@"login")) { tapView(findByWords(views, @[@"登录"], YES)); usleep(700000); }
+        if (tapGuard(@"login")) { tapView(findByWords(views, @[@"登录"], YES)); usleep(400000); }
         return;
     }
     writeStatus(num, nil, NO);
@@ -587,11 +617,11 @@ static void loopThread(void) {
         if (!run) {
             double t = [NSDate date].timeIntervalSince1970;
             if (t - gLastStatusAt > 1.0) writeStatus(nil, nil, YES);
-            usleep(300 * 1000);
+            usleep(200 * 1000);
             continue;
         }
         dispatch_sync(dispatch_get_main_queue(), ^{ step(); });
-        usleep(350 * 1000);
+        usleep(120 * 1000);
     }
 }
 
