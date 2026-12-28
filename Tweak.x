@@ -60,6 +60,7 @@ static BOOL gAwaitCode = NO;
 static double gCodeTapAt = 0;
 static double gLastRateAt = 0;
 static double gLastCancelAt = 0;
+static double gLastBackAt = 0;
 
 static BOOL tapGuard(NSString *name) {
     double t = [NSDate date].timeIntervalSince1970;
@@ -426,9 +427,19 @@ static void step(void) {
         if (numLabel) {
             NSString *digits = [[textOf(numLabel) componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet] componentsJoinedByString:@""];
             if (digits.length >= 11 && ![digits containsString:num]) {
-                UIView *back = findByWords(views, @[@"返回"], YES);
-                if (!back) back = findByWords(views, @[@"返回"], NO);
-                if (back) { tapView(back); usleep(800000); mark([NSString stringWithFormat:@"换号 -> 返回手机号页 (was %@)", digits]); return; }
+                // 只需要「返回」一次：回到手机号输入页；2.5 秒内不重复点，避免退过头到登录/注册欢迎页
+                double tb = [NSDate date].timeIntervalSince1970;
+                if (tb - gLastBackAt > 2.5) {
+                    UIView *back = findByWords(views, @[@"返回"], YES);
+                    if (!back) back = findByWords(views, @[@"返回"], NO);
+                    if (back) {
+                        gLastBackAt = tb;
+                        tapView(back);
+                        mark([NSString stringWithFormat:@"换号 -> 返回一次 (was %@)", digits]);
+                        usleep(700000);
+                    }
+                }
+                return;
             }
         }
     }
