@@ -32,7 +32,16 @@ static volatile int gJsBusy = 0;
 static double gJsLastStart = 0;
 static double gLastJsClick = 0;
 static double gLastJsLog = 0;
+static double gTapT = 0;
 static NSString *gLastJsDiag = nil;
+static NSString *gTapName = nil;
+
+static BOOL tapGuard(NSString *name) {
+    double t = [NSDate date].timeIntervalSince1970;
+    if ([gTapName isEqualToString:name] && t - gTapT < 2.5) return NO;
+    gTapName = name; gTapT = t;
+    return YES;
+}
 
 #pragma mark - 读界面文字
 
@@ -261,9 +270,12 @@ static void step(void) {
                     @"try{f=deepFind(document,nd);if(f)where='doc';}catch(e){}"
                     @"if(!f){try{var fr=window.frames;for(var i=0;i<fr.length;i++){try{var d=fr[i].document;if(d){var ff=deepFind(d,nd);if(ff){f=ff;where='frame'+i+' '+(fr[i].location.href||'');}}}catch(e){}}}catch(e){}}"
                     @"if(f){var how=clickEl(f);var tg=(f.tagName||'')+'.'+(typeof f.className==='string'?f.className:'');return 'OK '+where+' '+tg.slice(0,40)+' how='+how+' txt='+norm(f.textContent).slice(0,30);}"
-                    @"var body='';try{body=norm(document.body?document.body.textContent:'').slice(0,240);}catch(e){}"
-                    @"var nf=0;try{nf=window.frames.length;}catch(e){}"
-                    @"return 'NF url='+(location.href||'')+' title='+(document.title||'')+' frames='+nf+' body='+body;"
+                    @"var ifr=[];try{var fe=document.querySelectorAll('iframe,frame');for(var i=0;i<fe.length;i++){ifr.push((fe[i].getAttribute('src')||fe[i].name||'?').slice(0,160));}}catch(e){}"
+                    @"var html='';try{html=document.documentElement?document.documentElement.outerHTML:'';}catch(e){}"
+                    @"var hit=html.indexOf(nd);var i1=html.indexOf('iframe');var snip=i1>=0?norm(html.slice(i1,i1+200)):'';"
+                    @"var bt='';try{bt=norm(document.body?document.body.textContent:'').slice(0,160);}catch(e){}"
+                    @"var fb='';try{if(window.frames.length){fb=norm(window.frames[0].document.body?window.frames[0].document.body.textContent:'').slice(0,120);}}catch(e){fb='xorigin';}"
+                    @"return 'NF ifr='+ifr.join(',')+' hit='+hit+' hlen='+html.length+' fb='+fb+' is='+snip+' body='+bt;"
                     @"})()";
                 [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
                     gJsBusy = 0;
@@ -320,10 +332,10 @@ static void step(void) {
     }
     // 5) 先点「用短信验证码登录」（密码登录页面上就有「获取验证码」，不先切过去会点错）
     UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
-    if (sms) { tapView(sms); mark(@"tap 用短信验证码登录"); usleep(900000); return; }
-    // 6) 再点「获取验证码」
+    if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(900000); return; }
+    // 6) 再点「获取验证码」（同一个按钮 2.5s 内不重复点，避免连点）
     UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
-    if (getCode) { tapView(getCode); mark(@"tap 获取验证码"); usleep(800000); return; }
+    if (getCode) { if (tapGuard(@"code")) { tapView(getCode); mark(@"tap 获取验证码"); } usleep(800000); return; }
     UIView *agree = findByWords(views, @[@"同意并继续"], NO);
     if (agree) { tapView(agree); usleep(700000); return; }
     UIView *next = findByWords(views, @[@"下一步"], YES);
@@ -400,7 +412,7 @@ static void showPanel(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v3 loaded (ctor)");
+    mark(@"tweak v4 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
