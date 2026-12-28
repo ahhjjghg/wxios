@@ -143,6 +143,18 @@ static BOOL activateEl(id el) {
     return NO;
 }
 
+
+static UITextField *phoneField(NSArray<UIView *> *views) {
+    for (UIView *v in views) {
+        if (![v isKindOfClass:UITextField.class] || !v.window) continue;
+        UITextField *t = (UITextField *)v;
+        NSString *h = t.placeholder ?: @"";
+        NSString *l = t.accessibilityLabel ?: @"";
+        if ([h containsString:@"手机号"] || [l containsString:@"手机号"]) return t;
+    }
+    return nil;
+}
+
 static UITextField *firstTextField(NSArray<UIView *> *views) {
     for (UIView *v in views) if ([v isKindOfClass:UITextField.class] && v.window) return (UITextField *)v;
     return nil;
@@ -213,14 +225,17 @@ static void step(void) {
         for (id o in gWebViews.allObjects) {
             if ([o isKindOfClass:WKWebView.class] && [(WKWebView *)o window]) { wv = (WKWebView *)o; break; }
         }
-        if (wv && !gJsBusy) {
-            gJsBusy = 1;
-            NSString *js = @"(function(){var a=document.querySelectorAll('a,button,div,span,p,li');for(var i=0;i<a.length;i++){var t=(a[i].innerText||'').trim();if(t==='我不会'){a[i].click();return 'clicked';}}return 'nf';})()";
-            [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
-                gJsBusy = 0;
-                NSString *rs = [r isKindOfClass:NSString.class] ? r : @"?";
-                if ([rs isEqualToString:@"clicked"]) mark(@"js 点击 我不会 成功");
-            }];
+        if (wv) {
+            if (!gJsBusy) {
+                gJsBusy = 1;
+                NSString *js = @"(function(){var a=document.querySelectorAll('*');for(var i=0;i<a.length;i++){var t=(a[i].innerText||'').trim();if(t==='我不会'){a[i].click();return 'clicked';}}return 'nf';})()";
+                [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
+                    gJsBusy = 0;
+                    NSString *rs = [r isKindOfClass:NSString.class] ? r : @"?";
+                    if ([rs isEqualToString:@"clicked"]) mark(@"js 点击 我不会 成功");
+                }];
+            }
+            return; // 网页在的时候只用 JS，不再用原生点击（防止重复点获取验证码、叠多个滑块）
         }
     }
 
@@ -245,14 +260,17 @@ static void step(void) {
         return;
     }
     // 4) 先找手机号输入框，没填/填的不是这个号就填号
-    UITextField *tf = firstTextField(views);
-    NSString *tfText = tf ? (tf.text ?: @"") : @"";
-    NSString *digits = [[tfText componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet] componentsJoinedByString:@""];
-    if (tf && ![digits isEqualToString:num]) {
-        tf.text = num;
-        [tf sendActionsForControlEvents:UIControlEventEditingChanged];
-        usleep(400000);
-        return;
+    UITextField *tf = phoneField(views);
+    if (tf) {
+        NSString *tfText = tf.text ?: @"";
+        NSString *digits = [[tfText componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet] componentsJoinedByString:@""];
+        if (![digits isEqualToString:num]) {
+            tf.text = num;
+            [tf sendActionsForControlEvents:UIControlEventEditingChanged];
+            mark(@"filled phone field");
+            usleep(400000);
+            return;
+        }
     }
     // 5) 获取验证码
     UIView *getCode = findByWords(views, @[@"获取验证码", @"获取短信验证码"], NO);
