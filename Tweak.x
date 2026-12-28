@@ -3,6 +3,17 @@
 
 static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
 
+
+static void mark(NSString *msg) {
+    NSString *path = @"/var/jb/var/mobile/Library/WeChatHelper/tweak.log";
+    NSString *line = [NSString stringWithFormat:@"%@ %@
+", [NSDate date], msg];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:path]) { [fm createFileAtPath:path contents:nil attributes:nil]; }
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (fh) { [fh seekToEndOfFile]; [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+}
+
 static BOOL gRunning = NO;
 static NSArray<NSString *> *gNumbers = nil;
 static NSUInteger gIndex = 0;
@@ -106,6 +117,7 @@ static void step(void) {
         if (!gNumbers.count) { setStatus(@"没号码: 放 numbers.txt"); return; }
     }
     NSArray<UIView *> *views = allViews();
+    mark([NSString stringWithFormat:@"step views=%lu", (unsigned long)views.count]);
     NSUInteger n = gIndex % gNumbers.count;
     NSString *num = gNumbers[n];
     setStatus([NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(n + 1), (unsigned long)gNumbers.count, num]);
@@ -215,10 +227,13 @@ static void showPanel(void) {
     gToggleBtn = btn;
 
     w.hidden = NO;
+    [w makeKeyAndVisible];
     gPanel = w;
+    mark(@"panel shown");
 }
 
 %ctor {
+    mark(@"tweak loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
