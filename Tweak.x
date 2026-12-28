@@ -365,8 +365,7 @@ static void step(void) {
             NSMutableArray *nums = [loadNumbers() mutableCopy];
             [nums removeObject:num];
             NSMutableString *out = [NSMutableString string];
-            for (NSString *p in nums) [out appendFormat:@"%@
-", p];
+            for (NSString *p in nums) [out appendFormat:@"%@\n", p];
             writeText(bp(@"numbers.txt"), out);
             [meta removeObjectForKey:num];
             saveMeta(meta);
