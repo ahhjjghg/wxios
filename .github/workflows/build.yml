@@ -45,6 +45,10 @@ jobs:
           [ -f "$BASE/control" ] || printf 'stop' > "$BASE/control"
           [ -f "$BASE/numbers.txt" ] || : > "$BASE/numbers.txt"
           [ -f "$BASE/statuses.txt" ] || : > "$BASE/statuses.txt"
+          chown root:wheel /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist /var/jb/usr/lib/wxphone-watchdog.sh 2>/dev/null || true
+          chmod 0644 /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist 2>/dev/null || true
+          chmod 0755 /var/jb/usr/lib/wxphone-watchdog.sh 2>/dev/null || true
+          chown -R root:wheel /var/jb/Applications/WXPhoneHelperApp.app 2>/dev/null || true
           chown -R mobile:mobile "$BASE" 2>/dev/null || true
           chmod 0777 "$BASE" 2>/dev/null || true
           chmod 0666 "$BASE"/* 2>/dev/null || true
@@ -58,7 +62,7 @@ jobs:
           exit 0
           EOF
           chmod 0755 out/DEBIAN/postinst out/DEBIAN/postrm
-          dpkg-deb --build out dist/WXPhoneHelper_1.0.0.deb
+          dpkg-deb --root-owner-group --build out dist/WXPhoneHelper_1.0.0.deb
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
