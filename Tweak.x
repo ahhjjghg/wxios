@@ -410,6 +410,25 @@ static void step(void) {
         if (b) { tapView(b); mark(@"dialog 重启微信"); usleep(600000); return; }
     }
 
+    // 0.5) 换号后页面还停在上一个号码的短信登录页 → 点「返回」回手机号输入页
+    {
+        UIView *numLabel = nil;
+        for (UIView *v in views) {
+            if (!v.window || !isShown(v)) continue;
+            NSString *t = textOf(v);
+            if (![t isKindOfClass:NSString.class]) continue;
+            if ([t containsString:@"手机号 +86"] || [t containsString:@"手机号+"]) { numLabel = v; break; }
+        }
+        if (numLabel) {
+            NSString *digits = [[textOf(numLabel) componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet] componentsJoinedByString:@""];
+            if (digits.length >= 11 && ![digits containsString:num]) {
+                UIView *back = findByWords(views, @[@"返回"], YES);
+                if (!back) back = findByWords(views, @[@"返回"], NO);
+                if (back) { tapView(back); usleep(800000); mark([NSString stringWithFormat:@"换号 -> 返回手机号页 (was %@)", digits]); return; }
+            }
+        }
+    }
+
     // WebView 无障碍元素分支
     {
         id el = findElByWords(els, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁", @"操作过于频繁", @"访问频繁", @"访问过于频繁", @"请求频繁", @"请求过于频繁"]);
