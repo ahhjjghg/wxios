@@ -1,7 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
-#import <objc/message.h>
 
 static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
 
@@ -252,7 +251,7 @@ static void step(void) {
                 gJsBusy = 1;
                 gJsLastStart = now;
                 NSString *js = @"(function(){"
-        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
+                    @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
                     @"function deepFind(doc,needle){"
                       @"var best=null;var els=doc.querySelectorAll('*');"
                       @"for(var i=0;i<els.length;i++){var el=els[i];var t=norm(el.textContent);"
@@ -413,7 +412,7 @@ static void showPanel(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v7 loaded (ctor)");
+    mark(@"tweak v8 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -434,43 +433,8 @@ static void showPanel(void) {
     });
 }
 
-static NSString *wxphFrameJS(void) {
-    return @"(function(){"
-        @"if(window.__wxph)return;window.__wxph=1;"
-        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
-        @"var last=0;"
-        @"setInterval(function(){try{"
-          @"var all=document.querySelectorAll('*');var hit=null;"
-          @"for(var i=0;i<all.length;i++){var el=all[i];var t=norm(el.textContent);"
-            @"if(t==='我不会'){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent)==='我不会'){ch=true;break;}}"
-            @"if(!ch){hit=el;break;}}}"
-          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}}}}"
-        @"}catch(e){}},400);"
-        @"})()";
-}
-
-static void injectFrameScript(WKWebViewConfiguration *configuration) {
-    Class ucCls = NSClassFromString(@"WKUserContentController");
-    Class usCls = NSClassFromString(@"WKUserScript");
-    if (!ucCls || !usCls) { mark(@"inject: classes nil"); return; }
-    id ucc = nil;
-    @try { ucc = [configuration valueForKey:@"userContentController"]; } @catch (NSException *e) {}
-    if (!ucc) {
-        ucc = ((id(*)(id,SEL))objc_msgSend)(((id(*)(id,SEL))objc_msgSend)((id)ucCls, @selector(alloc)), @selector(init));
-        @try { [configuration setValue:ucc forKey:@"userContentController"]; } @catch (NSException *e) {}
-    }
-    SEL selInit = NSSelectorFromString(@"initWithSource:injectionTime:forMainFrameOnly:");
-    id us = ((id(*)(id,SEL,id,long,BOOL))objc_msgSend)(((id(*)(id,SEL))objc_msgSend)((id)usCls, @selector(alloc)), selInit, wxphFrameJS(), (long)1, NO);
-    if (us) ((void(*)(id,SEL,id))objc_msgSend)(ucc, NSSelectorFromString(@"addUserScript:"), us);
-}
-
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
-    if (configuration) {
-        @try { injectFrameScript(configuration); } @catch (NSException *e) {
-            mark([NSString stringWithFormat:@"inject err %@", e.reason]);
-        }
-    }
     self = %orig;
     if (self && gWebViews) [gWebViews addObject:self];
     return self;
