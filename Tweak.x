@@ -428,7 +428,7 @@ static NSString *wxphFrameJS(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v12 loaded (ctor)");
+    mark(@"tweak v13 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -449,11 +449,9 @@ static NSString *wxphFrameJS(void) {
     });
 }
 
-static BOOL gWvInjected = NO;
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
-    if (!gWvInjected && configuration) {
-        gWvInjected = YES;
+    if (configuration) {
         WKUserContentController *ucc = configuration.userContentController;
         if (ucc) {
             WKUserScript *us = [[WKUserScript alloc] initWithSource:wxphFrameJS() injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO];
