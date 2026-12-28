@@ -44,6 +44,9 @@ static UILabel *gStatusLabel = nil;
 static UIButton *gToggleBtn = nil;
 static UIWindow *gPanel = nil;
 static UIViewController *gPanelVC = nil;
+static UIView *gPanelBody = nil;
+static UIButton *gBubbleBtn = nil;
+static BOOL gCollapsed = NO;
 static BOOL gThreadStarted = NO;
 static NSHashTable *gWebViews = nil;
 static volatile int gJsBusy = 0;
@@ -716,6 +719,34 @@ static void showAddNumberAlert(void) {
     [gPanelVC presentViewController:ac animated:YES completion:nil];
 }
 
+static void collapseToBubble(void) {
+    if (!gPanel) return;
+    gCollapsed = YES;
+    CGRect sb = UIScreen.mainScreen.bounds;
+    CGRect f = gPanel.frame;
+    f.size = CGSizeMake(54, 54);
+    f.origin.x = MAX(0, MIN(f.origin.x, sb.size.width - 54));
+    f.origin.y = MAX(44, MIN(f.origin.y, sb.size.height - 54 - 20));
+    gPanel.frame = f;
+    gPanel.layer.cornerRadius = 27;
+    gPanelBody.hidden = YES;
+    gBubbleBtn.hidden = NO;
+}
+
+static void expandFromBubble(void) {
+    if (!gPanel) return;
+    gCollapsed = NO;
+    CGRect sb = UIScreen.mainScreen.bounds;
+    CGRect f = gPanel.frame;
+    f.size = CGSizeMake(224, 104);
+    f.origin.x = MAX(0, MIN(f.origin.x, sb.size.width - 224));
+    f.origin.y = MAX(44, MIN(f.origin.y, sb.size.height - 104 - 20));
+    gPanel.frame = f;
+    gPanel.layer.cornerRadius = 10;
+    gPanelBody.hidden = NO;
+    gBubbleBtn.hidden = YES;
+}
+
 static void showPanel(void) {
     UIWindowScene *scene = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
@@ -746,12 +777,16 @@ static void showPanel(void) {
     pan.cancelsTouchesInView = NO;
     [vc.view addGestureRecognizer:pan];
 
+    gPanelBody = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 224, 104)];
+    gPanelBody.backgroundColor = [UIColor clearColor];
+    [vc.view addSubview:gPanelBody];
+
     UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 208, 42)];
     lab.numberOfLines = 2;
     lab.font = [UIFont systemFontOfSize:11];
     lab.textColor = [UIColor whiteColor];
     lab.text = @"已停止";
-    [vc.view addSubview:lab];
+    [gPanelBody addSubview:lab];
     gStatusLabel = lab;
 
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -765,7 +800,7 @@ static void showPanel(void) {
         else writeControl(@"run");
     }] forControlEvents:UIControlEventTouchUpInside];
     gToggleBtn = btn;
-    [vc.view addSubview:btn];
+    [gPanelBody addSubview:btn];
 
     UIButton *btnAdd = [UIButton buttonWithType:UIButtonTypeSystem];
     btnAdd.frame = CGRectMake(6 + 70, 52, 70, 42);
@@ -773,15 +808,28 @@ static void showPanel(void) {
     [btnAdd setTitle:@"＋号码" forState:UIControlStateNormal];
     [btnAdd setTitleColor:[UIColor colorWithRed:0.4 green:0.8 blue:1.0 alpha:1] forState:UIControlStateNormal];
     [btnAdd addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { showAddNumberAlert(); }] forControlEvents:UIControlEventTouchUpInside];
-    [vc.view addSubview:btnAdd];
+    [gPanelBody addSubview:btnAdd];
 
     UIButton *btnHide = [UIButton buttonWithType:UIButtonTypeSystem];
     btnHide.frame = CGRectMake(6 + 144, 52, 64, 42);
     btnHide.titleLabel.font = [UIFont systemFontOfSize:18];
     [btnHide setTitle:@"×" forState:UIControlStateNormal];
     [btnHide setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
-    [btnHide addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { w.hidden = YES; }] forControlEvents:UIControlEventTouchUpInside];
-    [vc.view addSubview:btnHide];
+    [btnHide addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { collapseToBubble(); }] forControlEvents:UIControlEventTouchUpInside];
+    [gPanelBody addSubview:btnHide];
+
+    // 悬浮球：× 收起来后变成球，点球再展开（同安卓）
+    gBubbleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    gBubbleBtn.frame = CGRectMake(0, 0, 54, 54);
+    gBubbleBtn.layer.cornerRadius = 27;
+    gBubbleBtn.layer.masksToBounds = YES;
+    gBubbleBtn.backgroundColor = [UIColor clearColor];
+    [gBubbleBtn setTitle:@"助手" forState:UIControlStateNormal];
+    [gBubbleBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    gBubbleBtn.titleLabel.font = [UIFont systemFontOfSize:13];
+    gBubbleBtn.hidden = YES;
+    [gBubbleBtn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { expandFromBubble(); }] forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:gBubbleBtn];
 
     w.hidden = NO;
     [w makeKeyAndVisible];
