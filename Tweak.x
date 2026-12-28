@@ -110,7 +110,7 @@ static UIView *findByWords(NSArray<UIView *> *views, NSArray<NSString *> *words,
     for (UIView *v in views) {
         if (!v.window || !isShown(v)) continue;
         NSString *t = [textOf(v) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (!t.length || t.length > 30) continue;
+        if (!t.length || t.length > 120) continue;
         for (NSString *w in words) {
             if (exact ? [t isEqualToString:w] : [t containsString:w]) return v;
         }
@@ -386,7 +386,10 @@ static void step(void) {
             NSMutableArray *ls = [NSMutableArray array];
             for (UIView *v in views) {
                 NSString *tx = textOf(v);
-                if ([tx isKindOfClass:NSString.class] && tx.length && tx.length < 40 && ![ls containsObject:tx]) [ls addObject:tx];
+                if ([tx isKindOfClass:NSString.class] && tx.length && tx.length < 200) {
+                    NSString *tx1 = [[tx stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByReplacingOccurrencesOfString:@"|" withString:@"/"];
+                    if (![ls containsObject:tx1]) [ls addObject:tx1];
+                }
             }
             NSUInteger cap = MIN(ls.count, 25);
             mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
