@@ -251,7 +251,7 @@ static void step(void) {
                 gJsBusy = 1;
                 gJsLastStart = now;
                 NSString *js = @"(function(){"
-                    @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
+        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
                     @"function deepFind(doc,needle){"
                       @"var best=null;var els=doc.querySelectorAll('*');"
                       @"for(var i=0;i<els.length;i++){var el=els[i];var t=norm(el.textContent);"
@@ -436,7 +436,7 @@ static void showPanel(void) {
 static NSString *wxphFrameJS(void) {
     return @"(function(){"
         @"if(window.__wxph)return;window.__wxph=1;"
-        @"function norm(s){return (s||'').replace(/[\s\u00a0\u200b]+/g,'');}"
+        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
         @"var last=0;"
         @"setInterval(function(){try{"
           @"var all=document.querySelectorAll('*');var hit=null;"
