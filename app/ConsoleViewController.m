@@ -52,12 +52,10 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 #pragma mark - 号码行
 
 @interface PhoneCell : UITableViewCell
-@property (nonatomic, strong) UIButton *btnCheck;
 @property (nonatomic, strong) UILabel *lblPhone;
 @property (nonatomic, strong) UILabel *lblState;
 @property (nonatomic, strong) UIButton *btnDelete;
 @property (nonatomic, copy) NSString *phone;
-@property (nonatomic, copy) void (^onCheck)(NSString *phone);
 @property (nonatomic, copy) void (^onDelete)(NSString *phone);
 @end
 
@@ -65,20 +63,16 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
-        _btnCheck = [UIButton buttonWithType:UIButtonTypeSystem];
-        _btnCheck.titleLabel.font = [UIFont systemFontOfSize:22];
-        [_btnCheck addTarget:self action:@selector(tapCheck) forControlEvents:UIControlEventTouchUpInside];
-        [self.contentView addSubview:_btnCheck];
         _lblPhone = [UILabel new];
-        _lblPhone.font = [UIFont boldSystemFontOfSize:16];
+        _lblPhone.font = [UIFont boldSystemFontOfSize:17];
         [self.contentView addSubview:_lblPhone];
         _lblState = [UILabel new];
-        _lblState.font = [UIFont systemFontOfSize:11];
+        _lblState.font = [UIFont systemFontOfSize:12];
         _lblState.textColor = [UIColor darkGrayColor];
         [self.contentView addSubview:_lblState];
         _btnDelete = [UIButton buttonWithType:UIButtonTypeSystem];
         [_btnDelete setTitle:@"删除" forState:UIControlStateNormal];
-        _btnDelete.titleLabel.font = [UIFont systemFontOfSize:12];
+        _btnDelete.titleLabel.font = [UIFont systemFontOfSize:13];
         [_btnDelete setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
         [_btnDelete addTarget:self action:@selector(tapDelete) forControlEvents:UIControlEventTouchUpInside];
         [self.contentView addSubview:_btnDelete];
@@ -88,13 +82,11 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
-    self.btnCheck.frame = CGRectMake(4, (h - 40) / 2, 40, 40);
-    self.btnDelete.frame = CGRectMake(w - 64, (h - 32) / 2, 56, 32);
-    CGFloat tx = 48, tw = w - 48 - 68;
-    self.lblPhone.frame = CGRectMake(tx, 10, tw, 22);
-    self.lblState.frame = CGRectMake(tx, 34, tw, 16);
+    self.btnDelete.frame = CGRectMake(w - 70, (h - 36) / 2, 60, 36);
+    CGFloat tw = w - 12 - 76;
+    self.lblPhone.frame = CGRectMake(14, 10, tw, 24);
+    self.lblState.frame = CGRectMake(14, 36, tw, 16);
 }
-- (void)tapCheck { if (self.onCheck) self.onCheck(self.phone); }
 - (void)tapDelete { if (self.onDelete) self.onDelete(self.phone); }
 @end
 
@@ -165,26 +157,26 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     title.font = [UIFont boldSystemFontOfSize:18];
     title.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:title];
-    self.tv = [[UITextView alloc] initWithFrame:CGRectMake(8, 58, w - 16, h - 58 - 160)];
+    self.tv = [[UITextView alloc] initWithFrame:CGRectMake(8, 58, w - 16, h - 58 - 190)];
     self.tv.editable = NO;
     self.tv.font = [UIFont systemFontOfSize:11];
     self.tv.layer.borderColor = [UIColor lightGrayColor].CGColor;
     self.tv.layer.borderWidth = 0.5;
     [self.view addSubview:self.tv];
-    NSArray *titles = @[@"刷新", @"重置未成功", @"清空全部号码", @"关闭"];
-    CGFloat bw = (w - 16 - 18) / 4.0;
+    NSArray *titles = @[@"刷新日志", @"清空全部号码", @"关闭"];
+    CGFloat bw = (w - 16 - 12) / 3.0;
     for (int i = 0; i < titles.count; i++) {
-        UIButton *b = makeBtn(titles[i], 12);
-        b.frame = CGRectMake(8 + i * (bw + 6), h - 130, bw, 40);
+        UIButton *b = makeBtn(titles[i], 13);
+        b.frame = CGRectMake(8 + i * (bw + 6), h - 160, bw, 42);
         b.tag = i;
         [b addTarget:self action:@selector(tapBtn:) forControlEvents:UIControlEventTouchUpInside];
         [self.view addSubview:b];
     }
-    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(8, h - 86, w - 16, 52)];
-    tip.numberOfLines = 3;
+    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(8, h - 112, w - 16, 80)];
+    tip.numberOfLines = 5;
     tip.font = [UIFont systemFontOfSize:11];
     tip.textColor = [UIColor grayColor];
-    tip.text = @"重置未成功：把没成功的号码重新排队；清空全部号码会同时停止。\n号码满 10 天自动从列表里移除（重新添加该号码会重新计时）。";
+    tip.text = @"「开始」后微信界面左上角会出现小浮窗：暂停/继续、添加、×。点 × 会收成「助手」悬浮球，点球可再展开，整块浮窗可拖动。\n号码满 10 天会自动从列表移除，重新添加会重新计时。\n微信崩溃修复弹窗会自动点掉，微信退出后会自动重开。";
     [self.view addSubview:tip];
     [self reloadLog];
 }
@@ -198,27 +190,6 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     if (b.tag == 0) {
         [self reloadLog];
     } else if (b.tag == 1) {
-        // 重置未成功：非「成功」且非「已满10天」的号码重新排队；保留创建时间/频繁统计
-        NSMutableString *out = [NSMutableString string];
-        NSUInteger n = 0;
-        NSString *txt = readText(BP(@"statuses.txt"));
-        for (NSString *line in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-            if (!line.length) continue;
-            NSMutableArray *p = [[line componentsSeparatedByString:@"|"] mutableCopy];
-            if (p.count < 2) continue;
-            NSString *st = trimWS(p[1]);
-            if (![st isEqualToString:@"success"] && ![st isEqualToString:@"expired"]) {
-                p[1] = @"pending";
-                if (p.count > 2) p[2] = @"";
-                n++;
-            }
-            while (p.count < 7) [p addObject:@"0"];
-            [out appendFormat:@"%@\n", [p componentsJoinedByString:@"|"]];
-        }
-        writeText(BP(@"statuses.txt"), out);
-        appLog([NSString stringWithFormat:@"重置未成功：%lu 个号码重新排队（从头开始）", (unsigned long)n]);
-        [self reloadLog];
-    } else if (b.tag == 2) {
         writeText(BP(@"numbers.txt"), @"");
         writeText(BP(@"statuses.txt"), @"");
         writeText(BP(@"control"), @"stop");
@@ -230,20 +201,14 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 }
 @end
 
-#pragma mark - 控制台主界面
+#pragma mark - 控制台主界面（简化版：状态 + 添加/开始/停止 + 号码列表 + 设置/日志）
 
-@interface ConsoleViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@interface ConsoleViewController () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UILabel *lblStatus;
-@property (nonatomic, strong) UIButton *btnAdd, *btnStart, *btnStop, *btnSearch, *btnClear;
-@property (nonatomic, strong) UIButton *btnSelAll, *btnUnsel, *btnDelSel, *btnOverlay, *btnSettings;
-@property (nonatomic, strong) UITextField *etSearch;
-@property (nonatomic, strong) UILabel *lblSearchInfo;
+@property (nonatomic, strong) UIButton *btnAdd, *btnStart, *btnStop, *btnSettings;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, copy) NSArray<NSString *> *numbers;
 @property (nonatomic, copy) NSDictionary<NSString *, NSDictionary *> *meta;
-@property (nonatomic, copy) NSArray<NSString *> *shown;
-@property (nonatomic, strong) NSMutableSet<NSString *> *selected;
-@property (nonatomic, copy) NSString *keyword;
 @property (nonatomic, copy) NSString *lastSig;
 @property (nonatomic, strong) NSTimer *timer;
 @property (nonatomic) BOOL autoPausedForAdd;
@@ -254,54 +219,23 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor systemBackgroundColor];
-    self.selected = [NSMutableSet set];
-    self.keyword = @"";
     self.numbers = @[];
     self.meta = @{};
-    self.shown = @[];
 
     self.lblStatus = [UILabel new];
     self.lblStatus.numberOfLines = 3;
     self.lblStatus.font = [UIFont systemFontOfSize:15];
     [self.view addSubview:self.lblStatus];
 
-    self.btnAdd = makeBtn(@"添加手机号", 14);
+    self.btnAdd = makeBtn(@"添加手机号", 15);
     [self.btnAdd addTarget:self action:@selector(showAddDialog) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.btnAdd];
-    self.btnStart = makeBtn(@"开始", 15);
+    self.btnStart = makeBtn(@"开始", 16);
     [self.btnStart addTarget:self action:@selector(doStart) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.btnStart];
-    self.btnStop = makeBtn(@"停止", 15);
+    self.btnStop = makeBtn(@"停止", 16);
     [self.btnStop addTarget:self action:@selector(doStop) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.btnStop];
-
-    self.etSearch = [UITextField new];
-    self.etSearch.placeholder = @"搜索号码";
-    self.etSearch.font = [UIFont systemFontOfSize:14];
-    self.etSearch.borderStyle = UITextBorderStyleRoundedRect;
-    self.etSearch.keyboardType = UIKeyboardTypeNumberPad;
-    self.etSearch.delegate = self;
-    [self.view addSubview:self.etSearch];
-    self.btnSearch = makeBtn(@"搜索", 13);
-    [self.btnSearch addTarget:self action:@selector(doSearch) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnSearch];
-    self.btnClear = makeBtn(@"清除", 13);
-    [self.btnClear addTarget:self action:@selector(doClearSearch) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnClear];
-
-    self.btnSelAll = makeBtn(@"全选", 12);
-    [self.btnSelAll addTarget:self action:@selector(doSelectAll) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnSelAll];
-    self.btnUnsel = makeBtn(@"取消全选", 12);
-    [self.btnUnsel addTarget:self action:@selector(doDeselectAll) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnUnsel];
-    self.btnDelSel = makeBtn(@"删除选中", 12);
-    [self.btnDelSel addTarget:self action:@selector(doDeleteSelected) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnDelSel];
-    self.lblSearchInfo = [UILabel new];
-    self.lblSearchInfo.font = [UIFont systemFontOfSize:12];
-    self.lblSearchInfo.textAlignment = NSTextAlignmentRight;
-    [self.view addSubview:self.lblSearchInfo];
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.dataSource = self;
@@ -311,10 +245,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     [self.table registerClass:[PhoneCell class] forCellReuseIdentifier:@"cell"];
     [self.view addSubview:self.table];
 
-    self.btnOverlay = makeBtn(@"悬浮窗", 13);
-    [self.btnOverlay addTarget:self action:@selector(showOverlayInfo) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.btnOverlay];
-    self.btnSettings = makeBtn(@"设置 / 日志", 13);
+    self.btnSettings = makeBtn(@"设置 / 日志", 14);
     [self.btnSettings addTarget:self action:@selector(showSettings) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.btnSettings];
 
@@ -332,24 +263,14 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     CGFloat bottom = 0;
     if (@available(iOS 11.0, *)) bottom = self.view.safeAreaInsets.bottom;
     CGFloat y = top;
-    self.lblStatus.frame = CGRectMake(10, y, w - 20, 66); y += 70;
-    CGFloat gap = 6, bw3 = (w - 20 - 2 * gap) / 3.0;
-    self.btnAdd.frame = CGRectMake(10, y, bw3, 46);
-    self.btnStart.frame = CGRectMake(10 + bw3 + gap, y, bw3, 46);
-    self.btnStop.frame = CGRectMake(10 + 2 * (bw3 + gap), y, bw3, 46); y += 52;
-    CGFloat sbw = 52;
-    self.etSearch.frame = CGRectMake(10, y, w - 20 - 2 * (sbw + 4), 34);
-    self.btnSearch.frame = CGRectMake(w - 10 - 2 * sbw - 4, y, sbw, 34);
-    self.btnClear.frame = CGRectMake(w - 10 - sbw, y, sbw, 34); y += 38;
-    CGFloat s3w = 66;
-    self.btnSelAll.frame = CGRectMake(10, y, s3w, 32);
-    self.btnUnsel.frame = CGRectMake(10 + s3w + 4, y, s3w + 14, 32);
-    self.btnDelSel.frame = CGRectMake(10 + 2 * s3w + 22, y, s3w + 14, 32);
-    self.lblSearchInfo.frame = CGRectMake(10 + 3 * s3w + 60, y, w - (10 + 3 * s3w + 60) - 10, 32); y += 36;
-    CGFloat bottomBarH = 44 + bottom;
+    self.lblStatus.frame = CGRectMake(12, y, w - 24, 66); y += 72;
+    CGFloat gap = 8, bw3 = (w - 24 - 2 * gap) / 3.0;
+    self.btnAdd.frame = CGRectMake(12, y, bw3, 48);
+    self.btnStart.frame = CGRectMake(12 + bw3 + gap, y, bw3, 48);
+    self.btnStop.frame = CGRectMake(12 + 2 * (bw3 + gap), y, bw3, 48); y += 56;
+    CGFloat bottomBarH = 50 + bottom;
     self.table.frame = CGRectMake(0, y, w, h - y - bottomBarH - 6);
-    self.btnOverlay.frame = CGRectMake(10, h - bottomBarH + 6, (w - 26) * 0.38, 38);
-    self.btnSettings.frame = CGRectMake(10 + (w - 26) * 0.38 + 6, h - bottomBarH + 6, (w - 26) * 0.62, 38);
+    self.btnSettings.frame = CGRectMake(12, h - bottomBarH + 6, w - 24, 42);
 }
 
 #pragma mark 数据
@@ -406,10 +327,6 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     }
     return d;
 }
-- (NSString *)effStateFor:(NSString *)phone now:(long long)now {
-    NSDictionary *d = self.meta[phone];
-    return d[@"state"] ?: @"pending";
-}
 
 #pragma mark 刷新界面
 
@@ -431,32 +348,19 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     }
     self.numbers = [self loadNumbers];
     self.meta = [self loadMeta];
-    NSMutableArray *sh = [NSMutableArray array];
-    for (NSString *p in self.numbers) {
-        if (!self.keyword.length || [p containsString:self.keyword]) [sh addObject:p];
-    }
-    self.shown = sh;
-    for (NSString *s in [self.selected copy]) {
-        if (![self.numbers containsObject:s]) [self.selected removeObject:s];
-    }
     NSDictionary<NSString *, NSString *> *st = [self statusKV];
     BOOL running = [st[@"running"] isEqualToString:@"1"];
     BOOL paused = [st[@"paused"] isEqualToString:@"1"];
     NSString *cur = st[@"current"] ?: @"";
     long long now = nowMs();
-    NSUInteger total = self.numbers.count, succ = 0, failed = 0, blocked = 0, pendingCnt = 0, expired = 0;
+    NSUInteger total = self.numbers.count, done = 0, pendingCnt = 0;
     for (NSString *p in self.numbers) {
-        NSString *s = [self effStateFor:p now:now];
-        if ([s isEqualToString:@"success"]) succ++;
-        else if ([s isEqualToString:@"failed"]) failed++;
-        else if ([s isEqualToString:@"blocked"]) blocked++;
-        else if ([s isEqualToString:@"expired"]) expired++;
-        else pendingCnt++;
+        NSString *s = self.meta[p][@"state"] ?: @"pending";
+        if ([s isEqualToString:@"pending"] || [s isEqualToString:@"running"]) pendingCnt++;
+        else done++;
     }
-    NSMutableString *txt = [NSMutableString stringWithFormat:@"共 %lu 个号码\n已完成 %lu  ·  等待 %lu",
-                            (unsigned long)total, (unsigned long)(succ + failed + blocked), (unsigned long)pendingCnt];
-    if (expired > 0) [txt appendFormat:@"  ·  已满10天 %lu", (unsigned long)expired];
-    [txt appendString:@"\n"];
+    NSMutableString *txt = [NSMutableString stringWithFormat:@"共 %lu 个号码\n已完成 %lu  ·  等待 %lu\n",
+                            (unsigned long)total, (unsigned long)done, (unsigned long)pendingCnt];
     if (running) {
         NSString *idx = st[@"index"] ?: @"1", *rnd = st[@"round"] ?: @"1";
         [txt appendFormat:@"正在跑第 %@ 个（第 %@ 轮）", idx, rnd];
@@ -469,22 +373,14 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     self.lblStatus.text = txt;
     self.btnStart.enabled = !running;
     self.btnStop.enabled = running || paused;
-    NSMutableString *info = [NSMutableString string];
-    if (self.keyword.length) [info appendFormat:@"搜到 %lu 个", (unsigned long)self.shown.count];
-    else [info appendFormat:@"共 %lu 个", (unsigned long)total];
-    [info appendFormat:@"  已选 %lu", (unsigned long)self.selected.count];
-    self.lblSearchInfo.text = info;
 
     NSMutableString *sig = [NSMutableString string];
-    [sig appendString:self.keyword ?: @""];
-    for (NSString *p in self.shown) {
+    for (NSString *p in self.numbers) {
         NSDictionary *d = self.meta[p];
-        [sig appendFormat:@"|%@:%@:%@:%lld:%d:%lld:%lld:%d", p,
-         [self effStateFor:p now:now], d[@"note"] ?: @"", [d[@"created"] longLongValue],
-         [d[@"rpass"] intValue], [d[@"rtotal"] longLongValue], [d[@"rday"] longLongValue],
-         [self.selected containsObject:p] ? 1 : 0];
+        [sig appendFormat:@"|%@:%@:%lld:%lld:%lld", p, d[@"state"] ?: @"",
+         [d[@"created"] longLongValue], [d[@"rtotal"] longLongValue], [d[@"rday"] longLongValue]];
     }
-    [sig appendFormat:@"|cur=%@|run=%d%d", cur, running ? 1 : 0, paused ? 1 : 0];
+    [sig appendFormat:@"|cur=%@|run=%d%d|t=%lld", cur, running ? 1 : 0, paused ? 1 : 0, now / 60000];
     if (![sig isEqualToString:self.lastSig]) {
         self.lastSig = [sig copy];
         [self.table reloadData];
@@ -527,7 +423,6 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
         if ([cur containsObject:p]) {
             NSMutableDictionary *d = meta[p] ? [meta[p] mutableCopy] : [NSMutableDictionary dictionary];
             if ([d[@"state"] isEqualToString:@"expired"]) {
-                // 已满 10 天被移出的号码：重新导入 = 重新开始，计时从现在算
                 d[@"state"] = @"pending"; d[@"created"] = @(now); d[@"note"] = @"";
                 d[@"rpass"] = @(0); d[@"rtotal"] = @(0); d[@"rday"] = @(0);
                 meta[p] = d;
@@ -550,7 +445,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
         BOOL runningNow = [ctlNow isEqualToString:@"run"] || [ctlNow isEqualToString:@"pause"];
         if (!runningNow) writeText(BP(@"control"), @"run");   // 停止状态下：添加完自动开跑（和安卓一样）
     }
-    if (self.autoPausedForAdd) { self.autoPausedForAdd = NO; writeText(BP(@"control"), @"run"); } // 之前因弹窗临时暂停 → 恢复
+    if (self.autoPausedForAdd) { self.autoPausedForAdd = NO; writeText(BP(@"control"), @"run"); }
     [self refresh];
     [self alertMsg:[NSString stringWithFormat:@"去重 %lu  添加 %lu", (unsigned long)deduped, (unsigned long)added]];
 }
@@ -565,55 +460,12 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     appLog(@"停止");
     [self refresh];
 }
-- (void)doSearch {
-    self.keyword = trimWS(self.etSearch.text ?: @"");
-    [self.etSearch resignFirstResponder];
-    [self refresh];
-}
-- (void)doClearSearch {
-    self.etSearch.text = @"";
-    self.keyword = @"";
-    [self refresh];
-}
-- (void)textFieldDidEndEditing:(UITextField *)textField {
-    self.keyword = trimWS(textField.text ?: @"");
-    [self refresh];
-}
-- (void)doSelectAll {
-    for (NSString *p in self.shown) [self.selected addObject:p];
-    [self refresh];
-}
-- (void)doDeselectAll {
-    [self.selected removeAllObjects];
-    [self refresh];
-}
-- (void)doDeleteSelected {
-    if (!self.selected.count) { [self alertMsg:@"请先勾选要删除的号码"]; return; }
-    NSMutableArray *cur = [[self loadNumbers] mutableCopy];
-    NSUInteger n = 0;
-    for (NSString *p in [self.selected copy]) {
-        if ([cur containsObject:p]) { [cur removeObject:p]; n++; }
-    }
-    [self saveNumbers:cur];
-    appLog([NSString stringWithFormat:@"删除选中: 已删除 %lu 个号码", (unsigned long)n]);
-    [self.selected removeAllObjects];
-    [self refresh];
-}
-- (void)toggleSelect:(NSString *)phone {
-    if ([self.selected containsObject:phone]) [self.selected removeObject:phone];
-    else [self.selected addObject:phone];
-    [self refresh];
-}
 - (void)deletePhone:(NSString *)phone {
     NSMutableArray *cur = [[self loadNumbers] mutableCopy];
     [cur removeObject:phone];
     [self saveNumbers:cur];
-    [self.selected removeObject:phone];
     appLog([NSString stringWithFormat:@"删除 %@", phone]);
     [self refresh];
-}
-- (void)showOverlayInfo {
-    [self alertMsg:@"点「开始」后，微信界面左上角会出现小浮窗：\n暂停 / 继续、＋号码、× 隐藏。"];
 }
 - (void)showSettings {
     LogVC *vc = [LogVC new];
@@ -623,26 +475,21 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 #pragma mark UITableView
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.shown.count;
+    return self.numbers.count;
 }
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     return 64;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     PhoneCell *cell = [tableView dequeueReusableCellWithIdentifier:@"cell" forIndexPath:indexPath];
-    NSString *phone = self.shown[indexPath.row];
+    NSString *phone = self.numbers[indexPath.row];
     cell.phone = phone;
-    BOOL sel = [self.selected containsObject:phone];
-    [cell.btnCheck setTitle:(sel ? @"☑" : @"☐") forState:UIControlStateNormal];
     cell.lblPhone.text = phone;
-    long long now = nowMs();
-    NSString *state = [self effStateFor:phone now:now];
     NSDictionary *d = self.meta[phone] ?: @{};
-    // 与安卓一致：等待中 / 正在跑… / 已满10天 / 已完成，当天首次频繁时后面跟「· 首次频繁 N 遍 / X.X 秒」
+    NSString *state = d[@"state"] ?: @"pending";
     NSString *label;
     if ([state isEqualToString:@"pending"]) label = @"等待中";
     else if ([state isEqualToString:@"running"]) label = @"正在跑…";
-    else if ([state isEqualToString:@"expired"]) label = @"已满10天";
     else label = @"已完成";
     NSString *rateText = @"";
     if ([d[@"rday"] longLongValue] == dayKeyNow() && [d[@"rtotal"] longLongValue] > 0) {
@@ -650,7 +497,6 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     }
     cell.lblState.text = [label stringByAppendingString:rateText];
     __weak typeof(self) ws = self;
-    cell.onCheck = ^(NSString *p) { [ws toggleSelect:p]; };
     cell.onDelete = ^(NSString *p) { [ws deletePhone:p]; };
     return cell;
 }
