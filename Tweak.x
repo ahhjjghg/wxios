@@ -155,10 +155,6 @@ static UITextField *phoneField(NSArray<UIView *> *views) {
     return nil;
 }
 
-static UITextField *firstTextField(NSArray<UIView *> *views) {
-    for (UIView *v in views) if ([v isKindOfClass:UITextField.class] && v.window) return (UITextField *)v;
-    return nil;
-}
 
 #pragma mark - 读号码文件
 
