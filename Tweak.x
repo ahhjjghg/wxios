@@ -410,9 +410,25 @@ static void showPanel(void) {
     mark(@"panel shown");
 }
 
+static NSString *wxphFrameJS(void) {
+    return @"(function(){"
+        @"if(window.__wxph)return;window.__wxph=1;"
+        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
+        @"var last=0;"
+        @"setInterval(function(){try{"
+          @"var all=document.querySelectorAll('*');var hit=null;"
+          @"for(var i=0;i<all.length;i++){var el=all[i];var t=norm(el.textContent);"
+            @"if(t==='我不会'){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent)==='我不会'){ch=true;break;}}"
+            @"if(!ch){hit=el;break;}}}"
+          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}}}}"
+        @"}catch(e){}},400);"
+        @"})()";
+}
+
+
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v11 loaded (ctor)");
+    mark(@"tweak v12 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -433,15 +449,19 @@ static void showPanel(void) {
     });
 }
 
-static BOOL gWvLogged = NO;
+static BOOL gWvInjected = NO;
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
-    if (!gWvLogged) {
-        gWvLogged = YES;
-        @try {
-            Class c = NSClassFromString(@"WKUserScript");
-            mark([NSString stringWithFormat:@"wv init hooked cls=%@", c ? @"yes" : @"no"]);
-        } @catch (NSException *e) { mark(@"wv init catch"); }
+    if (!gWvInjected && configuration) {
+        gWvInjected = YES;
+        WKUserContentController *ucc = configuration.userContentController;
+        if (ucc) {
+            WKUserScript *us = [[WKUserScript alloc] initWithSource:wxphFrameJS() injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO];
+            [ucc addUserScript:us];
+            mark(@"user script added");
+        } else {
+            mark(@"ucc nil");
+        }
     }
     self = %orig;
     if (self && gWebViews) [gWebViews addObject:self];
