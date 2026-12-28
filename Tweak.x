@@ -410,25 +410,41 @@ static void showPanel(void) {
     mark(@"panel shown");
 }
 
+@interface WXPHMsgHandler : NSObject <WKScriptMessageHandler>
+@end
+@implementation WXPHMsgHandler
+- (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)m {
+    if (![m.name isEqualToString:@"wxph"]) return;
+    NSString *b = [m.body isKindOfClass:NSString.class] ? (NSString *)m.body : nil;
+    if (b.length) mark([NSString stringWithFormat:@"F: %@", b]);
+}
+@end
+static WXPHMsgHandler *gMsgHandler = nil;
+
 static NSString *wxphFrameJS(void) {
     return @"(function(){"
         @"if(window.__wxph)return;window.__wxph=1;"
         @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
-        @"var last=0;"
+        @"function post(m){try{window.webkit.messageHandlers.wxph.postMessage(m);}catch(e){}}"
+        @"var href='';try{href=location.href||'';}catch(e){}"
+        @"post('loaded '+href.slice(0,120));"
+        @"var sent=0,last=0;"
         @"setInterval(function(){try{"
+          @"if(!sent){sent=1;var bt='';try{bt=norm(document.body?document.body.textContent:'');}catch(e){}post('body '+bt.slice(0,120));}"
           @"var all=document.querySelectorAll('*');var hit=null;"
           @"for(var i=0;i<all.length;i++){var el=all[i];var t=norm(el.textContent);"
             @"if(t==='我不会'){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent)==='我不会'){ch=true;break;}}"
             @"if(!ch){hit=el;break;}}}"
-          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}}}}"
-        @"}catch(e){}},400);"
+          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}"
+            @"post('clicked '+hit.tagName+' '+(typeof hit.className==='string'?hit.className:'')+' '+href.slice(0,60));}}}"
+        @"}catch(e){if(!sent){sent=1;post('err '+e);}}},400);"
         @"})()";
 }
 
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v13 loaded (ctor)");
+    mark(@"tweak v14 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -454,6 +470,9 @@ static NSString *wxphFrameJS(void) {
     if (configuration) {
         WKUserContentController *ucc = configuration.userContentController;
         if (ucc) {
+            if (!gMsgHandler) gMsgHandler = [WXPHMsgHandler new];
+            [ucc removeScriptMessageHandlerForName:@"wxph"];
+            [ucc addScriptMessageHandler:gMsgHandler name:@"wxph"];
             WKUserScript *us = [[WKUserScript alloc] initWithSource:wxphFrameJS() injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO];
             [ucc addUserScript:us];
             mark(@"user script added");
