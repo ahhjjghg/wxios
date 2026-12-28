@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = WXPhoneHelper
 WXPhoneHelper_FILES = Tweak.x
-WXPhoneHelper_FRAMEWORKS = UIKit Foundation
+WXPhoneHelper_FRAMEWORKS = UIKit Foundation WebKit
 WXPhoneHelper_CFLAGS = -fobjc-arc
 WXPhoneHelper_PRIVATE_FRAMEWORKS =
 
