@@ -392,7 +392,9 @@ static void step(void) {
                 }
             }
             NSUInteger cap = MIN(ls.count, 25);
-            mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
+            NSMutableArray *eS = [NSMutableArray array];
+            for (id el in els) { NSString *t = a11yText(el); if (t.length) [eS addObject:t]; }
+            mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@  [els: %@]", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"], [eS componentsJoinedByString:@"/"]]);
         }
     }
 
@@ -410,7 +412,7 @@ static void step(void) {
 
     // WebView 无障碍元素分支
     {
-        id el = findElByWords(els, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"]);
+        id el = findElByWords(els, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁", @"操作过于频繁", @"访问频繁", @"访问过于频繁", @"请求频繁", @"请求过于频繁"]);
         if (el) {
             id b = findElByWords(els, @[@"确定", @"我知道了", @"取消", @"关闭"]);
             if (b) activateEl(b);
@@ -483,7 +485,7 @@ static void step(void) {
     }
 
     // 1) 操作频繁 → 点 确定/我知道了/取消/关闭 → 当前号结束 → 下一个号
-    if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"])) {
+    if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁", @"操作过于频繁", @"访问频繁", @"访问过于频繁", @"请求频繁", @"请求过于频繁"])) {
         UIView *b = findByWords(views, @[@"确定", @"我知道了", @"取消", @"关闭"], YES);
         if (b) { tapView(b); usleep(300000); }
         mark([NSString stringWithFormat:@"操作频繁 -> next (was %@)", num]);
@@ -491,6 +493,17 @@ static void step(void) {
         gIndex++;
         updatePanelUI();
         writeStatus(nil, @"操作频繁 换号", YES);
+        return;
+    }
+    // 1.5) 兜底：出现「取消 + 确定」双按钮弹窗（文案读不到，通常是风控提示）→ 点确定，按操作频繁处理
+    if (findByWords(views, @[@"确定"], YES) && findByWords(views, @[@"取消"], YES)) {
+        UIView *b = findByWords(views, @[@"确定"], YES);
+        if (b) { tapView(b); usleep(300000); }
+        mark([NSString stringWithFormat:@"dialog(取消/确定) -> next (was %@)", num]);
+        recordRateLimit(num);
+        gIndex++;
+        updatePanelUI();
+        writeStatus(nil, @"弹窗确定 换号", YES);
         return;
     }
     // 2) 确认手机号码 / 将发送验证码 → 取消（这一遍结束，同一个号继续下一遍）
