@@ -52,7 +52,8 @@ static NSString *wxphNormalizePhone(NSString *raw) {
 static NSDictionary *wxphParsePhones(NSString *text) {
     NSMutableArray<NSString *> *phones = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    NSUInteger dupes = 0, invalid = 0;
+    __block NSUInteger dupes = 0;
+    __block NSUInteger invalid = 0;
 
     void (^accept)(NSString *) = ^(NSString *cand) {
         NSString *cleaned = wxphClean(cand);

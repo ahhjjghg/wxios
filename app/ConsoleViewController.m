@@ -180,7 +180,7 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     tip.numberOfLines = 3;
     tip.font = [UIFont systemFontOfSize:11];
     tip.textColor = [UIColor grayColor];
-    tip.text = @"重置未成功：把没成功的号码重新排队（保留已满10天的）；清空全部号码会同时停止。\n号码满 10 天自动移出（显示 已满10天），重新添加该号码会重新计时。";
+    tip.text = @"重置未成功：把没成功的号码重新排队；清空全部号码会同时停止。\n号码满 10 天自动从列表里移除（重新添加该号码会重新计时）。";
     [self.view addSubview:tip];
     [self reloadLog];
 }
@@ -403,15 +403,27 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 }
 - (NSString *)effStateFor:(NSString *)phone now:(long long)now {
     NSDictionary *d = self.meta[phone];
-    NSString *s = d[@"state"] ?: @"pending";
-    long long created = [d[@"created"] longLongValue];
-    if (created > 0 && now - created > 10LL * 86400000LL) return @"expired";
-    return s;
+    return d[@"state"] ?: @"pending";
 }
 
 #pragma mark 刷新界面
 
 - (void)refresh {
+    NSArray<NSString *> *nums0 = [self loadNumbers];
+    NSDictionary<NSString *, NSDictionary *> *meta0 = [self loadMeta];
+    long long now0 = nowMs();
+    NSMutableArray *alive = [NSMutableArray array];
+    NSUInteger pruned = 0;
+    for (NSString *p in nums0) {
+        long long created = [meta0[p][@"created"] longLongValue];
+        if (created > 0 && now0 - created > 10LL * 86400000LL) { pruned++; continue; }
+        [alive addObject:p];
+    }
+    if (pruned > 0) {
+        [self saveNumbers:alive];
+        [self saveMeta:meta0 numbers:alive];
+        appLog([NSString stringWithFormat:@"已满 10 天：从列表移除 %lu 个号码", (unsigned long)pruned]);
+    }
     self.numbers = [self loadNumbers];
     self.meta = [self loadMeta];
     NSMutableArray *sh = [NSMutableArray array];

@@ -356,18 +356,24 @@ static void step(void) {
     if (gIndex >= gNumbers.count) { gIndex = 0; gRound++; }
     NSString *num = gNumbers[gIndex % gNumbers.count];
     if (![gStatPhone isEqualToString:num]) resetPassStat(num);
-    // 满 10 天：自动移出运行任务，不再循环
+    // 满 10 天：直接从列表里移除
     {
-        NSDictionary *md = loadMeta()[num];
+        NSMutableDictionary *meta = loadMeta();
+        NSDictionary *md = meta[num];
         long long created = [md[@"created"] longLongValue];
         if (created > 0 && nowMs() - created > 10LL * 86400000LL) {
-            if (![md[@"state"] isEqualToString:@"expired"]) {
-                setPhoneState(num, @"expired", @"已满10天");
-                mark([NSString stringWithFormat:@"已满 10 天：移出运行任务，不再循环 (%@)", num]);
-            }
-            gIndex++;
+            NSMutableArray *nums = [loadNumbers() mutableCopy];
+            [nums removeObject:num];
+            NSMutableString *out = [NSMutableString string];
+            for (NSString *p in nums) [out appendFormat:@"%@
+", p];
+            writeText(bp(@"numbers.txt"), out);
+            [meta removeObjectForKey:num];
+            saveMeta(meta);
+            mark([NSString stringWithFormat:@"已满 10 天：从列表移除 (%@)", num]);
+            if (gIndex >= nums.count) gIndex = 0;
+            writeStatus(nil, @"已满10天 移出列表", YES);
             updatePanelUI();
-            writeStatus(nil, @"已满10天 移出", YES);
             return;
         }
     }
