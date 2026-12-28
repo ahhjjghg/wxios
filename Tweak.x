@@ -167,9 +167,9 @@ static void step(void) {
     NSArray *els = webA11yElements();
     {
         NSMutableArray *ls = [NSMutableArray array];
-        for (id el in els) { NSString *t = a11yText(el); if (t.length && t.length < 40 && ![ls containsObject:t]) [ls addObject:t]; }
-        NSUInteger cap = MIN(ls.count, 20);
-        mark([NSString stringWithFormat:@"views=%lu els=%lu labels=%@", (unsigned long)views.count, (unsigned long)els.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
+        for (UIView *v in views) { NSString *t = textOf(v); if ([t isKindOfClass:NSString.class] && t.length && t.length < 40 && ![ls containsObject:t]) [ls addObject:t]; }
+        NSUInteger cap = MIN(ls.count, 25);
+        mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
     }
     // WebView（滑块页/安全验证页等）里的内容不在 UIView 树里 → 从无障碍元素里找、直接激活
     {
