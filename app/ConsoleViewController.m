@@ -89,6 +89,8 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
 @property (nonatomic, copy) void (^onSubmit)(NSString *text);
 @property (nonatomic, copy) void (^onCancel)(void);
 @property (nonatomic, strong) UITextView *tv;
+@property (nonatomic, strong) UIButton *btnSubmit;
+@property (nonatomic, strong) UIButton *btnCancel;
 @end
 
 @implementation NumbersInputVC
@@ -114,6 +116,17 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     self.tv.layer.borderWidth = 0.5;
     self.tv.layer.cornerRadius = 4;
     [self.view addSubview:self.tv];
+    // 键盘上方工具栏「完成」按钮（数字键盘没有回车键，用它收键盘）
+    UIToolbar *tb = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
+    tb.items = @[
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil],
+        [[UIBarButtonItem alloc] initWithTitle:@"完成" style:UIBarButtonItemStyleDone target:self action:@selector(dismissKeyboard)]
+    ];
+    self.tv.inputAccessoryView = tb;
+    // 点空白处也能收键盘
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard)];
+    tap.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:tap];
     UIButton *bAdd = makeBtn(self.submitTitle ?: @"确定", 15);
     bAdd.frame = CGRectMake(8, h - 60, (w - 24) / 2, 44);
     [bAdd addTarget:self action:@selector(tapAdd) forControlEvents:UIControlEventTouchUpInside];
@@ -122,6 +135,28 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     bCancel.frame = CGRectMake(16 + (w - 24) / 2, h - 60, (w - 24) / 2, 44);
     [bCancel addTarget:self action:@selector(tapCancel) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:bCancel];
+    self.btnSubmit = bAdd;
+    self.btnCancel = bCancel;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(kbShow:) name:UIKeyboardWillShowNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(kbHide:) name:UIKeyboardWillHideNotification object:nil];
+}
+- (void)dismissKeyboard { [self.view endEditing:YES]; }
+- (void)kbShow:(NSNotification *)n {
+    CGRect kb = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGFloat kbH = kb.size.height;
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    // 键盘上面还有 44 的工具栏，按钮放在工具栏上方
+    CGFloat btnY = h - kbH - 44 - 8 - 44;
+    if (btnY < 100) btnY = 100;
+    self.btnSubmit.frame = CGRectMake(8, btnY, (w - 24) / 2, 44);
+    self.btnCancel.frame = CGRectMake(16 + (w - 24) / 2, btnY, (w - 24) / 2, 44);
+    self.tv.frame = CGRectMake(8, 78, w - 16, MAX(60, btnY - 78 - 8));
+}
+- (void)kbHide:(NSNotification *)n {
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    self.btnSubmit.frame = CGRectMake(8, h - 60, (w - 24) / 2, 44);
+    self.btnCancel.frame = CGRectMake(16 + (w - 24) / 2, h - 60, (w - 24) / 2, 44);
+    self.tv.frame = CGRectMake(8, 78, w - 16, h - 78 - 130);
 }
 - (void)tapAdd {
     NSString *text = self.tv.text ?: @"";
