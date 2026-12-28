@@ -410,24 +410,9 @@ static void showPanel(void) {
     mark(@"panel shown");
 }
 
-__attribute__((used)) static NSString *wxphFrameJS(void) {
-    return @"(function(){"
-        @"if(window.__wxph)return;window.__wxph=1;"
-        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
-        @"var last=0;"
-        @"setInterval(function(){try{"
-          @"var all=document.querySelectorAll('*');var hit=null;"
-          @"for(var i=0;i<all.length;i++){var el=all[i];var t=norm(el.textContent);"
-            @"if(t==='我不会'){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent)==='我不会'){ch=true;break;}}"
-            @"if(!ch){hit=el;break;}}}"
-          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}}}}"
-        @"}catch(e){}},400);"
-        @"})()";
-}
-
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v9 loaded (ctor)");
+    mark(@"tweak v10 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -448,8 +433,10 @@ __attribute__((used)) static NSString *wxphFrameJS(void) {
     });
 }
 
+static BOOL gWvLogged = NO;
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+    if (!gWvLogged) { gWvLogged = YES; mark(@"wv init hooked"); }
     self = %orig;
     if (self && gWebViews) [gWebViews addObject:self];
     return self;
