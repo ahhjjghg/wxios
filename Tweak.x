@@ -90,18 +90,27 @@ static BOOL tapView(UIView *v) {
 }
 
 
-static NSArray *webA11yElements(void) {
-    NSMutableArray *out = [NSMutableArray array];
-    for (UIView *v in allViews()) {
-        NSInteger n = NSNotFound;
-        @try { n = [v accessibilityElementCount]; } @catch (NSException *e) { n = NSNotFound; }
-        if (n == NSNotFound || n <= 0) continue;
-        for (NSInteger i = 0; i < n && i < 300; i++) {
+static void collectA11y(id container, NSMutableArray *out, int depth) {
+    if (!container || depth > 6 || out.count > 4000) return;
+    NSArray *arr = nil;
+    @try { arr = [container accessibilityElements]; } @catch (NSException *e) {}
+    if ([arr isKindOfClass:NSArray.class]) {
+        for (id el in arr) { if (el) { [out addObject:el]; collectA11y(el, out, depth + 1); } }
+    }
+    NSInteger n = NSNotFound;
+    @try { n = [container accessibilityElementCount]; } @catch (NSException *e) { n = NSNotFound; }
+    if (n != NSNotFound && n > 0 && n < 4000) {
+        for (NSInteger i = 0; i < n && i < 400; i++) {
             id el = nil;
-            @try { el = [v accessibilityElementAtIndex:i]; } @catch (NSException *e) {}
-            if (el) [out addObject:el];
+            @try { el = [container accessibilityElementAtIndex:i]; } @catch (NSException *e) {}
+            if (el) { [out addObject:el]; collectA11y(el, out, depth + 1); }
         }
     }
+}
+
+static NSArray *webA11yElements(void) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (UIView *v in allViews()) collectA11y(v, out, 0);
     return out;
 }
 
