@@ -6,9 +6,61 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Randomblock1/theos-action@v1
-      - name: Build package
+      - name: Build tweak
         run: make package FINALPACKAGE=1
+      - name: Build app
+        run: cd app && make package FINALPACKAGE=1
+      - name: Assemble deb
+        run: |
+          set -e
+          rm -rf out dist && mkdir -p out/DEBIAN dist
+          dpkg-deb -x packages/*.deb out/
+          dpkg-deb -x app/packages/*.deb out/
+          echo "--- staged tree ---"
+          find out -maxdepth 7 | sort | head -80
+          APP=$(find out -maxdepth 6 -name "*.app" -type d | head -1)
+          echo "APP=$APP"
+          cp app/icons/AppIcon60x60@2x.png app/icons/AppIcon60x60@3x.png "$APP"/
+          install -D -m 0755 tools/wxphone-watchdog.sh out/var/jb/usr/lib/wxphone-watchdog.sh
+          install -D -m 0644 tools/com.wxphone.watchdog.plist out/var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist
+          mkdir -p out/var/jb/var/mobile/Library/WeChatHelper
+          printf 'stop' > out/var/jb/var/mobile/Library/WeChatHelper/control
+          : > out/var/jb/var/mobile/Library/WeChatHelper/numbers.txt
+          : > out/var/jb/var/mobile/Library/WeChatHelper/statuses.txt
+          cat > out/DEBIAN/control <<'EOF'
+          Package: com.wxphone.helper
+          Name: WX手机号助手
+          Version: 1.0.0
+          Architecture: iphoneos-arm64
+          Description: 微信手机号登录自动化（越狱版）：桌面控制台 + 自动流程 + 崩溃自动恢复
+          Maintainer: wxphone
+          Author: wxphone
+          Section: Tweaks
+          Depends: mobilesubstrate, firmware (>= 14.0)
+          EOF
+          cat > out/DEBIAN/postinst <<'EOF'
+          #!/bin/sh
+          BASE=/var/jb/var/mobile/Library/WeChatHelper
+          mkdir -p "$BASE"
+          [ -f "$BASE/control" ] || printf 'stop' > "$BASE/control"
+          [ -f "$BASE/numbers.txt" ] || : > "$BASE/numbers.txt"
+          [ -f "$BASE/statuses.txt" ] || : > "$BASE/statuses.txt"
+          chown -R mobile:mobile "$BASE" 2>/dev/null || true
+          chmod 0777 "$BASE" 2>/dev/null || true
+          chmod 0666 "$BASE"/* 2>/dev/null || true
+          /var/jb/usr/bin/uicache -a >/dev/null 2>&1 || true
+          launchctl bootstrap system /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist >/dev/null 2>&1 || launchctl load -w /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist >/dev/null 2>&1 || true
+          exit 0
+          EOF
+          cat > out/DEBIAN/postrm <<'EOF'
+          #!/bin/sh
+          launchctl bootout system /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist >/dev/null 2>&1 || launchctl unload -w /var/jb/Library/LaunchDaemons/com.wxphone.watchdog.plist >/dev/null 2>&1 || true
+          exit 0
+          EOF
+          chmod 0755 out/DEBIAN/postinst out/DEBIAN/postrm
+          dpkg-deb --build out dist/WXPhoneHelper_1.0.0.deb
+          ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: deb
-          path: packages/*.deb
+          path: dist/*.deb

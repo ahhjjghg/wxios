@@ -1,12 +1,16 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
+#include "PhoneUtil.h"
 
-static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
+// 共享目录（安卓版控制台的同款“本地队列”用文件实现）
+static NSString *const kBase = @"/var/jb/var/mobile/Library/WeChatHelper";
+static NSString *const kBaseOld = @"/var/mobile/Library/WeChatHelper";
 
+static NSString *bp(NSString *name) { return [kBase stringByAppendingPathComponent:name]; }
 
 static void mark(NSString *msg) {
-    NSString *path = @"/var/jb/var/mobile/Library/WeChatHelper/tweak.log";
+    NSString *path = bp(@"tweak.log");
     NSString *line = [NSString stringWithFormat:@"%@ %@", [NSDate date], msg];
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:path]) { [fm createFileAtPath:path contents:nil attributes:nil]; }
@@ -20,12 +24,26 @@ static void mark(NSString *msg) {
     }
 }
 
+static NSString *readText(NSString *path) {
+    return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] ?: @"";
+}
+static void writeText(NSString *path, NSString *txt) {
+    [txt writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+static NSString *trimWS(NSString *s) {
+    return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
 static BOOL gRunning = NO;
+static BOOL gPaused = NO;
 static NSArray<NSString *> *gNumbers = nil;
 static NSUInteger gIndex = 0;
+static NSUInteger gRound = 1;
+static NSUInteger gPass = 0;
 static UILabel *gStatusLabel = nil;
 static UIButton *gToggleBtn = nil;
 static UIWindow *gPanel = nil;
+static UIViewController *gPanelVC = nil;
 static BOOL gThreadStarted = NO;
 static NSHashTable *gWebViews = nil;
 static volatile int gJsBusy = 0;
@@ -33,8 +51,11 @@ static double gJsLastStart = 0;
 static double gLastJsClick = 0;
 static double gLastJsLog = 0;
 static double gTapT = 0;
+static double gLastStatusAt = 0;
+static double gLastTextLog = 0;
 static NSString *gLastJsDiag = nil;
 static NSString *gTapName = nil;
+static NSString *gLastMsg = @"";
 
 static BOOL tapGuard(NSString *name) {
     double t = [NSDate date].timeIntervalSince1970;
@@ -113,7 +134,6 @@ static BOOL tapView(UIView *v) {
     return NO;
 }
 
-
 static void collectA11y(id container, NSMutableArray *out, int depth) {
     if (!container || depth > 6 || out.count > 4000) return;
     NSArray *arr = nil;
@@ -164,7 +184,6 @@ static BOOL activateEl(id el) {
     return NO;
 }
 
-
 static UITextField *phoneField(NSArray<UIView *> *views) {
     for (UIView *v in views) {
         if (![v isKindOfClass:UITextField.class] || !v.window || !isShown(v)) continue;
@@ -176,55 +195,230 @@ static UITextField *phoneField(NSArray<UIView *> *views) {
     return nil;
 }
 
+#pragma mark - 文件队列（与 App 共享）
 
-#pragma mark - 读号码文件
-
-static void loadNumbers(void) {
-    // 无根越狱（palera1n rootless）在 /var/jb 下；有根越狱在 /var/mobile 下 —— 两个都试
-    NSString *txt = [NSString stringWithContentsOfFile:@"/var/jb/var/mobile/Library/WeChatHelper/numbers.txt" encoding:NSUTF8StringEncoding error:nil];
-    if (!txt.length) txt = [NSString stringWithContentsOfFile:kNumbersPath encoding:NSUTF8StringEncoding error:nil];
+static NSArray<NSString *> *loadNumbers(void) {
+    NSString *txt = readText(bp(@"numbers.txt"));
+    if (!txt.length) txt = readText([kBaseOld stringByAppendingPathComponent:@"numbers.txt"]);
     NSMutableArray *arr = [NSMutableArray array];
     for (NSString *line in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-        NSString *t = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        if (t.length == 0 || [t hasPrefix:@"#"]) continue;
-        [arr addObject:t];
+        NSString *t = trimWS(line);
+        if (!t.length || [t hasPrefix:@"#"]) continue;
+        NSString *n = wxphNormalizePhone(t) ?: t;
+        if (![arr containsObject:n]) [arr addObject:n];
     }
-    gNumbers = arr;
-    if (gNumbers.count && gIndex >= gNumbers.count) gIndex = 0;
+    return arr;
 }
 
-static void setStatus(NSString *s) {
-    dispatch_async(dispatch_get_main_queue(), ^{ if (gStatusLabel) gStatusLabel.text = s; });
+// statuses.txt: phone|state|note|createdAtMs|ratePasses|rateTotalMs|rateDay
+static long long nowMs(void) { return (long long)([NSDate date].timeIntervalSince1970 * 1000.0); }
+static long long dayKeyNow(void) {
+    NSTimeZone *tz = [NSTimeZone localTimeZone];
+    return (long long)(([NSDate date].timeIntervalSince1970 + tz.secondsFromGMT) / 86400.0);
+}
+
+static NSMutableDictionary *loadMeta(void) {
+    NSMutableDictionary *m = [NSMutableDictionary dictionary];
+    NSString *txt = readText(bp(@"statuses.txt"));
+    for (NSString *line in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        NSArray *p = [line componentsSeparatedByString:@"|"];
+        if (p.count < 2) continue;
+        NSString *ph = trimWS(p[0]);
+        if (!ph.length) continue;
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        d[@"state"] = trimWS(p[1]);
+        d[@"note"] = p.count > 2 ? p[2] : @"";
+        d[@"created"] = p.count > 3 ? @([trimWS(p[3]) longLongValue]) : @(0);
+        d[@"rpass"] = p.count > 4 ? @([trimWS(p[4]) intValue]) : @(0);
+        d[@"rtotal"] = p.count > 5 ? @([trimWS(p[5]) longLongValue]) : @(0);
+        d[@"rday"] = p.count > 6 ? @([trimWS(p[6]) longLongValue]) : @(0);
+        m[ph] = d;
+    }
+    return m;
+}
+
+static void saveMeta(NSDictionary *m) {
+    NSMutableString *out = [NSMutableString string];
+    for (NSString *ph in loadNumbers()) {
+        NSDictionary *d = m[ph];
+        if (!d) continue;
+        [out appendFormat:@"%@|%@|%@|%lld|%d|%lld|%lld\n", ph, d[@"state"] ?: @"pending", d[@"note"] ?: @"",
+            [d[@"created"] longLongValue], [d[@"rpass"] intValue], [d[@"rtotal"] longLongValue], [d[@"rday"] longLongValue]];
+    }
+    writeText(bp(@"statuses.txt"), out);
+}
+
+static void setPhoneState(NSString *phone, NSString *state, NSString *note) {
+    if (!phone.length) return;
+    NSMutableDictionary *m = loadMeta();
+    NSMutableDictionary *d = m[phone];
+    if (!d) { d = [NSMutableDictionary dictionary]; m[phone] = d; }
+    d[@"state"] = state ?: @"pending";
+    if (note) d[@"note"] = note;
+    if ([d[@"created"] longLongValue] == 0) d[@"created"] = @(nowMs());
+    saveMeta(m);
+}
+
+static void setFirstRate(NSString *phone, int passes, long long totalMs, long long dayKey) {
+    if (!phone.length) return;
+    NSMutableDictionary *m = loadMeta();
+    NSMutableDictionary *d = m[phone];
+    if (!d) { d = [NSMutableDictionary dictionary]; m[phone] = d; }
+    if (!d[@"state"]) d[@"state"] = @"pending";
+    if (!d[@"note"]) d[@"note"] = @"";
+    if ([d[@"created"] longLongValue] == 0) d[@"created"] = @(nowMs());
+    d[@"rpass"] = @(passes);
+    d[@"rtotal"] = @(totalMs);
+    d[@"rday"] = @(dayKey);
+    saveMeta(m);
+}
+
+// 当前号码的“遍数/耗时”统计（同号重复 A 模式）
+static NSString *gStatPhone = nil;
+static int gPassCount = 0;
+static long long gPassTotalMs = 0;
+static long long gPassStartMs = 0;
+static void resetPassStat(NSString *phone) {
+    gStatPhone = phone;
+    gPassCount = 0;
+    gPassTotalMs = 0;
+    gPassStartMs = nowMs();
+}
+
+static void passDone(void) {
+    long long now = nowMs();
+    gPassCount++;
+    gPassTotalMs += MAX(0LL, now - gPassStartMs);
+    gPassStartMs = now;
+    mark([NSString stringWithFormat:@"第 %d 遍完成，累计 %lldms，平均 %lldms/遍", gPassCount, gPassTotalMs, gPassCount > 0 ? gPassTotalMs / gPassCount : 0LL]);
+}
+
+static void recordRateLimit(NSString *num) {
+    long long now = nowMs();
+    int passes = gPassCount + 1;
+    long long total = gPassTotalMs + MAX(0LL, now - gPassStartMs);
+    NSMutableDictionary *meta = loadMeta();
+    NSDictionary *md = meta[num];
+    long long dayKey = dayKeyNow();
+    BOOL recordedToday = (md && [md[@"rday"] longLongValue] == dayKey && [md[@"rpass"] intValue] > 0);
+    if (!recordedToday) {
+        setFirstRate(num, passes, total, dayKey);
+        mark([NSString stringWithFormat:@"首次频繁！共 %d 遍 / 总 %lldms / 平均 %lldms 每遍 -> 换下一个号码 (%@)", passes, total, passes > 0 ? total / passes : 0LL, num]);
+    } else {
+        mark([NSString stringWithFormat:@"本轮结束（操作频繁），换下一个号码 (%@) 共 %d 遍", num, passes]);
+    }
+    setPhoneState(num, @"failed", @"操作频繁");
+    resetPassStat(nil);
+}
+
+static NSString *readControl(void) { return trimWS(readText(bp(@"control"))); }
+static void writeControl(NSString *v) { writeText(bp(@"control"), v); }
+
+static void writeStatus(NSString *cur, NSString *msg, BOOL force) {
+    double t = [NSDate date].timeIntervalSince1970;
+    if (!force && t - gLastStatusAt < 0.35) return;
+    gLastStatusAt = t;
+    if (msg.length) gLastMsg = msg;
+    NSUInteger total = gNumbers.count;
+    NSUInteger idx = total ? MIN(gIndex + 1, total) : 0;
+    NSString *s = [NSString stringWithFormat:@"running=%d|paused=%d|index=%lu|total=%lu|round=%lu|current=%@|msg=%@|ts=%.0f",
+                   gRunning ? 1 : 0, gPaused ? 1 : 0, (unsigned long)idx, (unsigned long)total,
+                   (unsigned long)gRound, cur ?: @"", gLastMsg ?: @"", t];
+    writeText(bp(@"status.txt"), s);
+}
+
+static void updatePanelUI(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gStatusLabel) return;
+        NSUInteger total = gNumbers.count;
+        if (gRunning && total) {
+            NSUInteger i = gIndex % total;
+            gStatusLabel.text = [NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(i + 1), (unsigned long)total, gNumbers[i]];
+            [gToggleBtn setTitle:@"暂停" forState:UIControlStateNormal];
+        } else if (gPaused) {
+            gStatusLabel.text = total ? [NSString stringWithFormat:@"已暂停 · 共 %lu 个", (unsigned long)total] : @"已暂停";
+            [gToggleBtn setTitle:@"继续" forState:UIControlStateNormal];
+        } else {
+            gStatusLabel.text = total ? [NSString stringWithFormat:@"已停止 · 共 %lu 个", (unsigned long)total] : @"已停止 · 没有号码";
+            [gToggleBtn setTitle:@"开始" forState:UIControlStateNormal];
+        }
+    });
 }
 
 #pragma mark - 主流程（一次判断）
 
 static void step(void) {
+    gNumbers = loadNumbers();
     if (!gNumbers.count) {
-        loadNumbers();
-        if (!gNumbers.count) { setStatus(@"没号码: 放 numbers.txt"); return; }
+        writeStatus(nil, @"没有号码", NO);
+        updatePanelUI();
+        return;
     }
+    if (gIndex >= gNumbers.count) { gIndex = 0; gRound++; }
+    NSString *num = gNumbers[gIndex % gNumbers.count];
+    if (![gStatPhone isEqualToString:num]) resetPassStat(num);
+    // 满 10 天：自动移出运行任务，不再循环
+    {
+        NSDictionary *md = loadMeta()[num];
+        long long created = [md[@"created"] longLongValue];
+        if (created > 0 && nowMs() - created > 10LL * 86400000LL) {
+            if (![md[@"state"] isEqualToString:@"expired"]) {
+                setPhoneState(num, @"expired", @"已满10天");
+                mark([NSString stringWithFormat:@"已满 10 天：移出运行任务，不再循环 (%@)", num]);
+            }
+            gIndex++;
+            updatePanelUI();
+            writeStatus(nil, @"已满10天 移出", YES);
+            return;
+        }
+    }
+
     NSArray<UIView *> *views = allViews();
     NSArray *els = webA11yElements();
     {
-        NSMutableArray *ls = [NSMutableArray array];
-        for (UIView *v in views) { NSString *t = textOf(v); if ([t isKindOfClass:NSString.class] && t.length && t.length < 40 && ![ls containsObject:t]) [ls addObject:t]; }
-        NSUInteger cap = MIN(ls.count, 25);
-        mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
+        double t = [NSDate date].timeIntervalSince1970;
+        if (t - gLastTextLog > 1.5) {
+            gLastTextLog = t;
+            NSMutableArray *ls = [NSMutableArray array];
+            for (UIView *v in views) {
+                NSString *tx = textOf(v);
+                if ([tx isKindOfClass:NSString.class] && tx.length && tx.length < 40 && ![ls containsObject:tx]) [ls addObject:tx];
+            }
+            NSUInteger cap = MIN(ls.count, 25);
+            mark([NSString stringWithFormat:@"views=%lu els=%lu vtexts=%lu: %@", (unsigned long)views.count, (unsigned long)els.count, (unsigned long)ls.count, [[ls subarrayWithRange:NSMakeRange(0, cap)] componentsJoinedByString:@"|"]]);
+        }
     }
-    // WebView（滑块页/安全验证页等）里的内容不在 UIView 树里 → 从无障碍元素里找、直接激活
+
+    // 0) 微信崩溃修复 / 提示弹窗：「我知道了」「暂不重启」「清理缓存」「重启微信」
+    {
+        UIView *b = findByWords(views, @[@"我知道了"], YES);
+        if (b) { tapView(b); mark(@"dialog 我知道了"); writeStatus(num, @"点了 我知道了", YES); usleep(600000); return; }
+        b = findByWords(views, @[@"暂不重启"], YES);
+        if (b) { tapView(b); mark(@"dialog 暂不重启"); writeStatus(num, @"点了 暂不重启", YES); usleep(600000); return; }
+        b = findByWords(views, @[@"清理缓存"], YES);
+        if (b) { tapView(b); mark(@"dialog 清理缓存"); writeStatus(num, @"点了 清理缓存", YES); usleep(600000); return; }
+        b = findByWords(views, @[@"重启微信"], YES);
+        if (b) { tapView(b); mark(@"dialog 重启微信"); usleep(600000); return; }
+    }
+
+    // WebView 无障碍元素分支
     {
         id el = findElByWords(els, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"]);
         if (el) {
             id b = findElByWords(els, @[@"确定", @"我知道了", @"取消", @"关闭"]);
             if (b) activateEl(b);
             mark(@"els 操作频繁 -> next");
+            recordRateLimit(num);
             gIndex++;
+            updatePanelUI();
+            writeStatus(num, @"操作频繁 换号", YES);
             return;
         }
         if (findElByWords(els, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
             id b = findElByWords(els, @[@"取消"]);
             if (b) { activateEl(b); mark(@"els confirm -> cancel"); }
+            passDone();
+            gPass++;
             return;
         }
         el = findElByWords(els, @[@"我不会"]);
@@ -234,11 +428,8 @@ static void step(void) {
         el = findElByWords(els, @[@"获取验证码", @"获取短信验证码"]);
         if (el) { activateEl(el); mark(@"els tap 获取验证码"); usleep(800000); return; }
     }
-    NSUInteger n = gIndex % gNumbers.count;
-    NSString *num = gNumbers[n];
-    setStatus([NSString stringWithFormat:@"运行中 %lu/%lu  %@", (unsigned long)(n + 1), (unsigned long)gNumbers.count, num]);
 
-    // 网页（WKWebView）里的按钮读不到无障碍元素时，直接用 JS 在页面里找并点「我不会」
+    // WebView（主页面 JS）：能读到的直接找；读不到的「我不会」由注入到所有 frame 的脚本去点
     {
         WKWebView *wv = nil;
         for (id o in gWebViews.allObjects) {
@@ -246,78 +437,72 @@ static void step(void) {
         }
         if (wv) {
             double now = [NSDate date].timeIntervalSince1970;
-            if (gJsBusy && now - gJsLastStart > 4.0) gJsBusy = 0; // JS 调用超时复位
+            if (gJsBusy && now - gJsLastStart > 4.0) gJsBusy = 0;
             if (!gJsBusy && now - gLastJsClick > 1.5) {
                 gJsBusy = 1;
                 gJsLastStart = now;
-                NSString *js = @"(function(){"
-                    @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
-                    @"function deepFind(doc,needle){"
-                      @"var best=null;var els=doc.querySelectorAll('*');"
+                NSString *js =
+                    @"(function(){"
+                    @"function norm(s){s=s||'';var r='';for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c>32&&c!==160&&c!==8203)r+=s[i];}return r;}"
+                    @"function deepFind(doc,needle){var best=null;var els=doc.querySelectorAll('*');"
                       @"for(var i=0;i<els.length;i++){var el=els[i];var t=norm(el.textContent);"
                         @"if(t.indexOf(needle)>=0){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent).indexOf(needle)>=0){ch=true;break;}}"
-                        @"if(!ch)return el; if(!best)best=el;}}"
-                      @"return best;}"
-                    @"function clickEl(el){var r='';try{el.scrollIntoView({block:'center'});}catch(e){}"
-                      @"var rc=el.getBoundingClientRect();var cx=rc.left+rc.width/2,cy=rc.top+rc.height/2;"
-                      @"try{el.click();r+='c';}catch(e){}"
-                      @"try{['mousedown','mouseup','click'].forEach(function(tp){el.dispatchEvent(new MouseEvent(tp,{bubbles:true,cancelable:true,view:window,clientX:cx,clientY:cy}));});r+='m';}catch(e){}"
-                      @"try{if(typeof Touch==='function'){var t=new Touch({identifier:Date.now(),target:el,clientX:cx,clientY:cy,pageX:cx,pageY:cy,screenX:cx,screenY:cy});"
-                        @"el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,cancelable:true,touches:[t],targetTouches:[t],changedTouches:[t]}));"
-                        @"el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,cancelable:true,touches:[],targetTouches:[],changedTouches:[t]}));r+='t';}}catch(e){}"
-                      @"return r||'x';}"
-                    @"var nd='我不会';var f=null,where='';"
-                    @"try{f=deepFind(document,nd);if(f)where='doc';}catch(e){}"
-                    @"if(!f){try{var fr=window.frames;for(var i=0;i<fr.length;i++){try{var d=fr[i].document;if(d){var ff=deepFind(d,nd);if(ff){f=ff;where='frame'+i+' '+(fr[i].location.href||'');}}}catch(e){}}}catch(e){}}"
-                    @"if(f){var how=clickEl(f);var tg=(f.tagName||'')+'.'+(typeof f.className==='string'?f.className:'');return 'OK '+where+' '+tg.slice(0,40)+' how='+how+' txt='+norm(f.textContent).slice(0,30);}"
-                    @"var ifr=[];try{var fe=document.querySelectorAll('iframe,frame');for(var i=0;i<fe.length;i++){ifr.push((fe[i].getAttribute('src')||fe[i].name||'?').slice(0,160));}}catch(e){}"
-                    @"var html='';try{html=document.documentElement?document.documentElement.outerHTML:'';}catch(e){}"
-                    @"var hit=html.indexOf(nd);var i1=html.indexOf('iframe');var snip=i1>=0?norm(html.slice(i1,i1+200)):'';"
-                    @"var bt='';try{bt=norm(document.body?document.body.textContent:'').slice(0,160);}catch(e){}"
-                    @"var fb='';try{if(window.frames.length){fb=norm(window.frames[0].document.body?window.frames[0].document.body.textContent:'').slice(0,120);}}catch(e){fb='xorigin';}"
-                    @"return 'NF ifr='+ifr.join(',')+' hit='+hit+' hlen='+html.length+' fb='+fb+' is='+snip+' wxp='+(window.__wxph?1:0)+' mh='+((window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.wxph)?1:0)+' body='+bt;"
+                        @"if(!ch)return el;if(!best)best=el;}}return best;}"
+                    @"var nd='我不会';var hit=null;try{hit=deepFind(document,nd);}catch(e){}"
+                    @"if(hit){try{hit.click();}catch(e){}return 'OK main '+hit.tagName;}"
+                    @"var ifr=[];try{var fe=document.querySelectorAll('iframe,frame');for(var i=0;i<fe.length;i++){ifr.push((fe[i].getAttribute('src')||'?').slice(0,120));}}catch(e){}"
+                    @"var bt='';try{bt=norm(document.body?document.body.textContent:'').slice(0,100);}catch(e){}"
+                    @"return 'NF ifr='+ifr.join(',')+' wxp='+(window.__wxph?1:0)+' mh='+((window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.wxph)?1:0)+' body='+bt;"
                     @"})()";
                 [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
                     gJsBusy = 0;
-                    NSString *rs = [r isKindOfClass:NSString.class] ? (NSString *)r : (e ? [NSString stringWithFormat:@"ERR %@", e.localizedDescription] : @"nil");
+                    NSString *rs = [r isKindOfClass:NSString.class] ? (NSString *)r : (e ? @"ERR" : @"nil");
                     double t = [NSDate date].timeIntervalSince1970;
                     if ([rs hasPrefix:@"OK"]) {
                         gLastJsClick = t;
-                        mark([NSString stringWithFormat:@"js click 我不会: %@", rs]);
+                        mark([NSString stringWithFormat:@"js click 我不会(main): %@", rs]);
                     } else if (rs.length > 2) {
                         if (!gLastJsDiag || ![gLastJsDiag isEqualToString:rs] || t - gLastJsLog > 3.0) {
                             gLastJsDiag = [rs copy];
                             gLastJsLog = t;
-                            mark([NSString stringWithFormat:@"js diag: %@", rs]);
+                            mark([NSString stringWithFormat:@"js: %@", rs]);
                         }
                     }
                 }];
             }
-            return; // 网页在的时候只用 JS，不再用原生点击（防止重复点获取验证码、叠多个滑块）
+            writeStatus(num, nil, NO);
+            return;
         }
     }
 
-    // 1) 操作频繁 → 点 确定/我知道了/取消 关掉 → 换下一个号
+    // 1) 操作频繁 → 点 确定/我知道了/取消/关闭 → 当前号结束 → 下一个号
     if (anyText(views, @[@"操作频繁", @"操作频率过快", @"稍后重试", @"稍后再试", @"过于频繁"])) {
         UIView *b = findByWords(views, @[@"确定", @"我知道了", @"取消", @"关闭"], YES);
         if (b) { tapView(b); usleep(300000); }
+        mark([NSString stringWithFormat:@"操作频繁 -> next (was %@)", num]);
+        recordRateLimit(num);
         gIndex++;
+        updatePanelUI();
+        writeStatus(nil, @"操作频繁 换号", YES);
         return;
     }
-    // 2) 确认手机号码 / 将发送验证码 → 点 取消（这一遍结束，同一个号继续下一遍）
+    // 2) 确认手机号码 / 将发送验证码 → 取消（这一遍结束，同一个号继续下一遍）
     if (anyText(views, @[@"确认手机号码", @"将发送验证码", @"发送验证码短信"])) {
         UIView *b = findByWords(views, @[@"取消"], YES);
         if (b) { tapView(b); usleep(250000); }
+        passDone();
+        gPass++;
+        mark(@"confirm -> cancel");
         return;
     }
-    // 3) 我不会（滑块页）
+    // 3) 我不会（滑块页原生文字）
     if (anyText(views, @[@"我不会"])) {
         UIView *b = findByWords(views, @[@"我不会"], NO);
         if (b) tapView(b);
         usleep(800000);
         return;
     }
-    // 4) 先找手机号输入框，没填/填的不是这个号就填号
+    // 4) 手机号输入框
     UITextField *tf = phoneField(views);
     if (tf) {
         NSString *tfText = tf.text ?: @"";
@@ -325,12 +510,14 @@ static void step(void) {
         if (![digits isEqualToString:num]) {
             tf.text = num;
             [tf sendActionsForControlEvents:UIControlEventEditingChanged];
-            mark(@"filled phone field");
+            setPhoneState(num, @"running", @"");
+            mark([NSString stringWithFormat:@"filled phone field %@", num]);
+            writeStatus(num, @"填手机号", YES);
             usleep(400000);
             return;
         }
     }
-    // 5) 先点「用短信验证码登录」（密码登录页面上就有「获取验证码」，不先切过去会点错）
+    // 5) 先点「用短信验证码登录」（密码登录页面上也有「获取验证码」，不先切过去会点错）
     UIView *sms = findByWords(views, @[@"用短信验证码登录", @"短信验证码登录"], NO);
     if (sms) { if (tapGuard(@"sms")) { tapView(sms); mark(@"tap 用短信验证码登录"); } usleep(900000); return; }
     // 6) 再点「获取验证码」（同一个按钮 2.5s 内不重复点，避免连点）
@@ -340,24 +527,80 @@ static void step(void) {
     if (agree) { tapView(agree); usleep(700000); return; }
     UIView *next = findByWords(views, @[@"下一步"], YES);
     if (next) { tapView(next); usleep(700000); return; }
-    // 7) 欢迎页：登录
     if (anyText(views, @[@"注册"]) && findByWords(views, @[@"登录"], YES)) {
-        tapView(findByWords(views, @[@"登录"], YES));
-        usleep(700000);
+        if (tapGuard(@"login")) { tapView(findByWords(views, @[@"登录"], YES)); usleep(700000); }
         return;
     }
-    // 其它（倒计时/加载）：等下一拍
+    writeStatus(num, nil, NO);
+    updatePanelUI();
 }
 
 static void loopThread(void) {
     while (1) {
-        if (!gRunning) { usleep(300 * 1000); continue; }
+        NSString *ctl = readControl();
+        BOOL run = [ctl isEqualToString:@"run"];
+        BOOL paused = [ctl isEqualToString:@"pause"];
+        if (run != gRunning || paused != gPaused) {
+            gRunning = run; gPaused = paused;
+            updatePanelUI();
+            writeStatus(nil, paused ? @"已暂停" : (run ? @"运行中" : @"已停止"), YES);
+        }
+        if (!run) {
+            double t = [NSDate date].timeIntervalSince1970;
+            if (t - gLastStatusAt > 1.0) writeStatus(nil, nil, YES);
+            usleep(300 * 1000);
+            continue;
+        }
         dispatch_sync(dispatch_get_main_queue(), ^{ step(); });
         usleep(350 * 1000);
     }
 }
 
-#pragma mark - 悬浮小窗
+#pragma mark - 悬浮小窗（暂停/继续、＋号码、×）
+
+static void showAddNumberAlert(void) {
+    if (!gPanelVC) return;
+    // 运行中打开添加框：自动临时暂停，添加完/取消后自动继续（同安卓悬浮窗行为）
+    BOOL autoPaused = [readControl() isEqualToString:@"run"];
+    if (autoPaused) writeControl(@"pause");
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"添加手机号" message:@"一行一个（支持粘贴，重复的自动去掉）" preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *t) {
+        t.placeholder = @"手机号";
+        t.keyboardType = UIKeyboardTypePhonePad;
+    }];
+    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        if (autoPaused) writeControl(@"run");
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"添加" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *txt = ac.textFields.firstObject.text ?: @"";
+        NSDictionary *res = wxphParsePhones(txt);
+        NSArray *phones = res[@"phones"];
+        NSMutableArray *cur = [loadNumbers() mutableCopy];
+        NSMutableDictionary *meta = loadMeta();
+        NSUInteger added = 0;
+        for (NSString *p in phones) {
+            if ([cur containsObject:p]) {
+                NSMutableDictionary *d = meta[p];
+                if (d && [d[@"state"] isEqualToString:@"expired"]) {
+                    d[@"state"] = @"pending"; d[@"created"] = @(nowMs()); d[@"note"] = @"";
+                    d[@"rpass"] = @(0); d[@"rtotal"] = @(0); d[@"rday"] = @(0);
+                    added++;
+                }
+            } else {
+                [cur addObject:p];
+                meta[p] = [@{@"state":@"pending", @"note":@"", @"created":@(nowMs()), @"rpass":@(0), @"rtotal":@(0), @"rday":@(0)} mutableCopy];
+                added++;
+            }
+        }
+        NSMutableString *out = [NSMutableString string];
+        for (NSString *p in cur) [out appendFormat:@"%@\n", p];
+        writeText(bp(@"numbers.txt"), out);
+        saveMeta(meta);
+        mark([NSString stringWithFormat:@"panel add: 去重 %@  添加 %lu  无效 %@", res[@"dupes"], (unsigned long)added, res[@"invalid"]]);
+        if (autoPaused) writeControl(@"run");
+    }]];
+    [gPanelVC presentViewController:ac animated:YES completion:nil];
+}
 
 static void showPanel(void) {
     UIWindowScene *scene = nil;
@@ -372,7 +615,7 @@ static void showPanel(void) {
         return;
     }
     UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
-    w.frame = CGRectMake(10, 120, 210, 84);
+    w.frame = CGRectMake(10, 120, 224, 104);
     w.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.82];
     w.windowLevel = UIWindowLevelAlert + 20;
     w.layer.cornerRadius = 10;
@@ -380,35 +623,52 @@ static void showPanel(void) {
     UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = [UIColor clearColor];
     w.rootViewController = vc;
+    gPanelVC = vc;
 
-    UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 194, 42)];
+    UILabel *lab = [[UILabel alloc] initWithFrame:CGRectMake(8, 4, 208, 42)];
     lab.numberOfLines = 2;
     lab.font = [UIFont systemFontOfSize:11];
     lab.textColor = [UIColor whiteColor];
-    lab.text = @"未运行";
+    lab.text = @"已停止";
     [vc.view addSubview:lab];
     gStatusLabel = lab;
 
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.frame = CGRectMake(8, 48, 194, 30);
+    btn.frame = CGRectMake(6, 52, 66, 42);
     btn.titleLabel.font = [UIFont systemFontOfSize:14];
-    [btn setTitle:@"启动" forState:UIControlStateNormal];
+    [btn setTitle:@"开始" forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor colorWithRed:0.3 green:0.95 blue:0.5 alpha:1] forState:UIControlStateNormal];
-    __weak UIButton *wb = btn;
     [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
-        gRunning = !gRunning;
-        if (gRunning) loadNumbers();
-        [wb setTitle:(gRunning ? @"停止" : @"启动") forState:UIControlStateNormal];
-        setStatus(gRunning ? @"运行中" : @"已停止");
+        NSString *ctl = readControl();
+        if ([ctl isEqualToString:@"run"]) writeControl(@"pause");
+        else writeControl(@"run");
     }] forControlEvents:UIControlEventTouchUpInside];
-    [vc.view addSubview:btn];
     gToggleBtn = btn;
+    [vc.view addSubview:btn];
+
+    UIButton *btnAdd = [UIButton buttonWithType:UIButtonTypeSystem];
+    btnAdd.frame = CGRectMake(6 + 70, 52, 70, 42);
+    btnAdd.titleLabel.font = [UIFont systemFontOfSize:14];
+    [btnAdd setTitle:@"＋号码" forState:UIControlStateNormal];
+    [btnAdd setTitleColor:[UIColor colorWithRed:0.4 green:0.8 blue:1.0 alpha:1] forState:UIControlStateNormal];
+    [btnAdd addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { showAddNumberAlert(); }] forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:btnAdd];
+
+    UIButton *btnHide = [UIButton buttonWithType:UIButtonTypeSystem];
+    btnHide.frame = CGRectMake(6 + 144, 52, 64, 42);
+    btnHide.titleLabel.font = [UIFont systemFontOfSize:18];
+    [btnHide setTitle:@"×" forState:UIControlStateNormal];
+    [btnHide setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
+    [btnHide addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { w.hidden = YES; }] forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:btnHide];
 
     w.hidden = NO;
     [w makeKeyAndVisible];
     gPanel = w;
     mark(@"panel shown");
 }
+
+#pragma mark - 注入到所有 frame（含跨域 captcha iframe）的「我不会」点击脚本
 
 @interface WXPHMsgHandler : NSObject <WKScriptMessageHandler>
 @end
@@ -424,45 +684,27 @@ static WXPHMsgHandler *gMsgHandler = nil;
 static NSString *wxphFrameJS(void) {
     return @"(function(){"
         @"if(window.__wxph)return;window.__wxph=1;"
-        @"function norm(s){return (s||'').replace(/[\\s\\u00a0\\u200b]+/g,'');}"
+        @"function norm(s){s=s||'';var r='';for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c>32&&c!==160&&c!==8203)r+=s[i];}return r;}"
         @"function post(m){try{window.webkit.messageHandlers.wxph.postMessage(m);}catch(e){}}"
         @"var href='';try{href=location.href||'';}catch(e){}"
         @"post('loaded '+href.slice(0,120));"
         @"var sent=0,last=0;"
-        @"setInterval(function(){try{"
-          @"if(!sent){sent=1;var bt='';try{bt=norm(document.body?document.body.textContent:'');}catch(e){}post('body '+bt.slice(0,120));}"
-          @"var all=document.querySelectorAll('*');var hit=null;"
+        @"function findHit(){"
+          @"try{var a=document.getElementById('accessibilityText');if(a){var p=null;try{p=a.closest?a.closest('.accessibilityButton'):null;}catch(e){}return p||a;}}catch(e){}"
+          @"var all=document.querySelectorAll('*');var best=null;"
           @"for(var i=0;i<all.length;i++){var el=all[i];var t=norm(el.textContent);"
             @"if(t==='我不会'){var ch=false;for(var j=0;j<el.children.length;j++){if(norm(el.children[j].textContent)==='我不会'){ch=true;break;}}"
-            @"if(!ch){hit=el;break;}}}"
-          @"if(hit){var now=Date.now();if(now-last>1500){last=now;try{hit.click();}catch(e){}"
-            @"post('clicked '+hit.tagName+' '+(typeof hit.className==='string'?hit.className:'')+' '+href.slice(0,60));}}}"
+            @"if(!ch){best=el;break;}}}return best;}"
+        @"setInterval(function(){try{"
+          @"if(!sent){sent=1;var bt='';try{bt=norm(document.body?document.body.textContent:'');}catch(e){}post('body '+bt.slice(0,120));}"
+          @"var hit=findHit();"
+          @"if(hit){var now=Date.now();if(now-last>1500){last=now;"
+            @"var rc=hit.getBoundingClientRect();var cx=rc.left+rc.width/2,cy=rc.top+rc.height/2;"
+            @"try{hit.click();}catch(e){}"
+            @"try{hit.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:cx,clientY:cy}));}catch(e){}"
+            @"post('clicked '+(hit.id||hit.tagName)+' '+(typeof hit.className==='string'?hit.className:'')+' '+href.slice(0,60));}}"
         @"}catch(e){if(!sent){sent=1;post('err '+e);}}},400);"
         @"})()";
-}
-
-
-%ctor {
-    gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v15 loaded (ctor)");
-    dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            showPanel();
-            if (!gThreadStarted) {
-                gThreadStarted = YES;
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ loopThread(); });
-            }
-            // 自动开始：手机上有 autostart 文件时不用点「启动」
-            NSString *asf = @"/var/jb/var/mobile/Library/WeChatHelper/autostart";
-            if ([[NSFileManager defaultManager] fileExistsAtPath:asf] && !gRunning) {
-                gRunning = YES;
-                loadNumbers();
-                if (gToggleBtn) [gToggleBtn setTitle:@"停止" forState:UIControlStateNormal];
-                setStatus(@"自动运行中");
-                mark(@"autostart on");
-            }
-        });
-    });
 }
 
 %hook WKWebView
@@ -485,3 +727,21 @@ static NSString *wxphFrameJS(void) {
     return self;
 }
 %end
+
+%ctor {
+    gWebViews = [NSHashTable weakObjectsHashTable];
+    mark(@"tweak v20 loaded (ctor)");
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm createDirectoryAtPath:kBase withIntermediateDirectories:YES attributes:nil error:nil];
+    if (![fm fileExistsAtPath:bp(@"control")]) writeText(bp(@"control"), @"stop");
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            showPanel();
+            if (!gThreadStarted) {
+                gThreadStarted = YES;
+                gNumbers = loadNumbers();
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ loopThread(); });
+            }
+        });
+    });
+}
