@@ -275,7 +275,7 @@ static void step(void) {
                     @"var hit=html.indexOf(nd);var i1=html.indexOf('iframe');var snip=i1>=0?norm(html.slice(i1,i1+200)):'';"
                     @"var bt='';try{bt=norm(document.body?document.body.textContent:'').slice(0,160);}catch(e){}"
                     @"var fb='';try{if(window.frames.length){fb=norm(window.frames[0].document.body?window.frames[0].document.body.textContent:'').slice(0,120);}}catch(e){fb='xorigin';}"
-                    @"return 'NF ifr='+ifr.join(',')+' hit='+hit+' hlen='+html.length+' fb='+fb+' is='+snip+' body='+bt;"
+                    @"return 'NF ifr='+ifr.join(',')+' hit='+hit+' hlen='+html.length+' fb='+fb+' is='+snip+' wxp='+(window.__wxph?1:0)+' mh='+((window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.wxph)?1:0)+' body='+bt;"
                     @"})()";
                 [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) {
                     gJsBusy = 0;
@@ -444,7 +444,7 @@ static NSString *wxphFrameJS(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v14 loaded (ctor)");
+    mark(@"tweak v15 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
