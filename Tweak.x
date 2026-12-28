@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static NSString *const kNumbersPath = @"/var/mobile/Library/WeChatHelper/numbers.txt";
 
@@ -412,7 +413,7 @@ static void showPanel(void) {
 
 %ctor {
     gWebViews = [NSHashTable weakObjectsHashTable];
-    mark(@"tweak v6 loaded (ctor)");
+    mark(@"tweak v7 loaded (ctor)");
     dispatch_async(dispatch_get_main_queue(), ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             showPanel();
@@ -448,15 +449,25 @@ static NSString *wxphFrameJS(void) {
         @"})()";
 }
 
+static void injectFrameScript(WKWebViewConfiguration *configuration) {
+    Class ucCls = NSClassFromString(@"WKUserContentController");
+    Class usCls = NSClassFromString(@"WKUserScript");
+    if (!ucCls || !usCls) { mark(@"inject: classes nil"); return; }
+    id ucc = nil;
+    @try { ucc = [configuration valueForKey:@"userContentController"]; } @catch (NSException *e) {}
+    if (!ucc) {
+        ucc = ((id(*)(id,SEL))objc_msgSend)(((id(*)(id,SEL))objc_msgSend)((id)ucCls, @selector(alloc)), @selector(init));
+        @try { [configuration setValue:ucc forKey:@"userContentController"]; } @catch (NSException *e) {}
+    }
+    SEL selInit = NSSelectorFromString(@"initWithSource:injectionTime:forMainFrameOnly:");
+    id us = ((id(*)(id,SEL,id,long,BOOL))objc_msgSend)(((id(*)(id,SEL))objc_msgSend)((id)usCls, @selector(alloc)), selInit, wxphFrameJS(), (long)1, NO);
+    if (us) ((void(*)(id,SEL,id))objc_msgSend)(ucc, NSSelectorFromString(@"addUserScript:"), us);
+}
+
 %hook WKWebView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
     if (configuration) {
-        @try {
-            WKUserContentController *ucc = configuration.userContentController;
-            if (!ucc) { ucc = [WKUserContentController new]; configuration.userContentController = ucc; }
-            WKUserScript *us = [[WKUserScript alloc] initWithSource:wxphFrameJS() injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO];
-            [ucc addUserScript:us];
-        } @catch (NSException *e) {
+        @try { injectFrameScript(configuration); } @catch (NSException *e) {
             mark([NSString stringWithFormat:@"inject err %@", e.reason]);
         }
     }
