@@ -615,8 +615,8 @@ static UIButton *makeBtn(NSString *title, CGFloat fontSize) {
     else if ([state isEqualToString:@"expired"]) label = @"已满10天";
     else label = @"已完成";
     NSString *rateText = @"";
-    if ([d[@"rday"] longLongValue] == dayKeyNow() && [d[@"rpass"] intValue] > 0) {
-        rateText = [NSString stringWithFormat:@"  ·  首次频繁 %d 遍 / %.1f 秒", [d[@"rpass"] intValue], [d[@"rtotal"] longLongValue] / 1000.0];
+    if ([d[@"rday"] longLongValue] == dayKeyNow() && [d[@"rtotal"] longLongValue] > 0) {
+        rateText = [NSString stringWithFormat:@"  ·  首次频繁 %.1f 秒", [d[@"rtotal"] longLongValue] / 1000.0];
     }
     cell.lblState.text = [label stringByAppendingString:rateText];
     __weak typeof(self) ws = self;

@@ -259,7 +259,7 @@ static void setPhoneState(NSString *phone, NSString *state, NSString *note) {
     saveMeta(m);
 }
 
-static void setFirstRate(NSString *phone, int passes, long long totalMs, long long dayKey) {
+static void setFirstRate(NSString *phone, long long totalMs, long long dayKey) {
     if (!phone.length) return;
     NSMutableDictionary *m = loadMeta();
     NSMutableDictionary *d = m[phone];
@@ -267,7 +267,7 @@ static void setFirstRate(NSString *phone, int passes, long long totalMs, long lo
     if (!d[@"state"]) d[@"state"] = @"pending";
     if (!d[@"note"]) d[@"note"] = @"";
     if ([d[@"created"] longLongValue] == 0) d[@"created"] = @(nowMs());
-    d[@"rpass"] = @(passes);
+    d[@"rpass"] = @(0);
     d[@"rtotal"] = @(totalMs);
     d[@"rday"] = @(dayKey);
     saveMeta(m);
@@ -287,25 +287,24 @@ static void resetPassStat(NSString *phone) {
 
 static void passDone(void) {
     long long now = nowMs();
-    gPassCount++;
     gPassTotalMs += MAX(0LL, now - gPassStartMs);
     gPassStartMs = now;
-    mark([NSString stringWithFormat:@"第 %d 遍完成，累计 %lldms，平均 %lldms/遍", gPassCount, gPassTotalMs, gPassCount > 0 ? gPassTotalMs / gPassCount : 0LL]);
+    mark(@"一遍完成");
 }
 
 static void recordRateLimit(NSString *num) {
     long long now = nowMs();
-    int passes = gPassCount + 1;
-    long long total = gPassTotalMs + MAX(0LL, now - gPassStartMs);
+    long long used = gPassTotalMs + MAX(0LL, now - gPassStartMs);
     NSMutableDictionary *meta = loadMeta();
     NSDictionary *md = meta[num];
     long long dayKey = dayKeyNow();
-    BOOL recordedToday = (md && [md[@"rday"] longLongValue] == dayKey && [md[@"rpass"] intValue] > 0);
+    BOOL recordedToday = (md && [md[@"rday"] longLongValue] == dayKey && [md[@"rtotal"] longLongValue] > 0);
     if (!recordedToday) {
-        setFirstRate(num, passes, total, dayKey);
-        mark([NSString stringWithFormat:@"首次频繁！共 %d 遍 / 总 %lldms / 平均 %lldms 每遍 -> 换下一个号码 (%@)", passes, total, passes > 0 ? total / passes : 0LL, num]);
+        // 只记录当天首次频繁的用时
+        setFirstRate(num, used, dayKey);
+        mark([NSString stringWithFormat:@"首次频繁！用时 %.1f 秒 -> 换下一个号码 (%@)", used / 1000.0, num]);
     } else {
-        mark([NSString stringWithFormat:@"本轮结束（操作频繁），换下一个号码 (%@) 共 %d 遍", num, passes]);
+        mark([NSString stringWithFormat:@"本轮结束（操作频繁），换下一个号码 (%@)", num]);
     }
     setPhoneState(num, @"failed", @"操作频繁");
     resetPassStat(nil);
